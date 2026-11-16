@@ -1,0 +1,22 @@
+{
+    "IGUI_MapToMapBus_Stop": "Bus stop: %1",
+    "IGUI_MapToMapBus_Ride": "Ride the %1 to %2",
+    "IGUI_MapToMapBus_Next": "%1: next bus %2 at %3",
+    "IGUI_MapToMapBus_Today": "today",
+    "IGUI_MapToMapBus_Tomorrow": "tomorrow",
+    "IGUI_MapToMapBus_InDays": "in %1 days",
+    "IGUI_MapToMapBus_NoService": "%1: not running",
+    "IGUI_MapToMapBus_NoDest": "%1: no other stops in this world",
+    "IGUI_MapToMapBus_Fare": "Fare: %1",
+    "IGUI_MapToMapBus_Free": "free",
+    "IGUI_MapToMapBus_Riding": "Riding the %1 to %2...",
+    "IGUI_MapToMapBus_Arrived": "%1",
+    "IGUI_MapToMapBus_Here": "The %1 is at the stop",
+    "IGUI_MapToMapBus_Off": "The buses are not running",
+    "IGUI_MapToMapBus_NoRoute": "That bus doesn't go there",
+    "IGUI_MapToMapBus_NotInWorld": "That stop isn't in this world",
+    "IGUI_MapToMapBus_NotHere": "The bus has gone",
+    "IGUI_MapToMapBus_InVehicle": "Get out of the car first",
+    "IGUI_MapToMapBus_TooFar": "Too far from the stop",
+    "IGUI_MapToMapBus_NoFare": "Can't pay the fare"
+}

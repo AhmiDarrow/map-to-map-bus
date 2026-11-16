@@ -1,0 +1,6 @@
+name=Map to Map Bus
+id=MapToMapBus
+description=Scheduled buses that carry your character between the maps loaded in your world. Same save, same character. Four lines: Slow Hound, Doxson Sprint, Megabust and Trailwaze. Schedule, fare and lines are sandbox options. Map makers add stops with one Lua call.
+poster=poster.png
+modversion=0.1.0
+versionMin=42.22

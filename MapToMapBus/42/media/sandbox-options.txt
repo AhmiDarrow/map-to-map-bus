@@ -1,0 +1,77 @@
+VERSION = 1,
+
+option MapToMapBus.Enabled = {
+	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_Enabled,
+}
+
+option MapToMapBus.IntervalDays = {
+	type = integer, min = 1, max = 90, default = 7, page = MapToMapBus, translation = MapToMapBus_IntervalDays,
+}
+
+option MapToMapBus.FirstDay = {
+	type = integer, min = 0, max = 365, default = 1, page = MapToMapBus, translation = MapToMapBus_FirstDay,
+}
+
+option MapToMapBus.ArrivalHour = {
+	type = integer, min = 0, max = 23, default = 9, page = MapToMapBus, translation = MapToMapBus_ArrivalHour,
+}
+
+option MapToMapBus.WaitHours = {
+	type = integer, min = 1, max = 24, default = 3, page = MapToMapBus, translation = MapToMapBus_WaitHours,
+}
+
+option MapToMapBus.TravelHours = {
+	type = integer, min = 0, max = 48, default = 6, page = MapToMapBus, translation = MapToMapBus_TravelHours,
+}
+
+option MapToMapBus.FareItem = {
+	type = string, default = Base.Money, page = MapToMapBus, translation = MapToMapBus_FareItem,
+}
+
+option MapToMapBus.FareCount = {
+	type = integer, min = 0, max = 1000, default = 10, page = MapToMapBus, translation = MapToMapBus_FareCount,
+}
+
+option MapToMapBus.SameMapTrips = {
+	type = boolean, default = false, page = MapToMapBus, translation = MapToMapBus_SameMapTrips,
+}
+
+option MapToMapBus.StopRadius = {
+	type = integer, min = 2, max = 50, default = 12, page = MapToMapBus, translation = MapToMapBus_StopRadius,
+}
+
+option MapToMapBus.SlowHound = {
+	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_SlowHound,
+}
+
+option MapToMapBus.SlowHoundOffset = {
+	type = integer, min = 0, max = 89, default = 0, page = MapToMapBus, translation = MapToMapBus_SlowHoundOffset,
+}
+
+option MapToMapBus.DoxsonSprint = {
+	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_DoxsonSprint,
+}
+
+option MapToMapBus.DoxsonSprintOffset = {
+	type = integer, min = 0, max = 89, default = 2, page = MapToMapBus, translation = MapToMapBus_DoxsonSprintOffset,
+}
+
+option MapToMapBus.Megabust = {
+	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_Megabust,
+}
+
+option MapToMapBus.MegabustOffset = {
+	type = integer, min = 0, max = 89, default = 4, page = MapToMapBus, translation = MapToMapBus_MegabustOffset,
+}
+
+option MapToMapBus.Trailwaze = {
+	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_Trailwaze,
+}
+
+option MapToMapBus.TrailwazeOffset = {
+	type = integer, min = 0, max = 89, default = 6, page = MapToMapBus, translation = MapToMapBus_TrailwazeOffset,
+}
+
+option MapToMapBus.AutoStops = {
+	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_AutoStops,
+}
