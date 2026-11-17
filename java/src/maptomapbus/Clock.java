@@ -37,9 +37,6 @@ final class Clock {
                 setTod.invoke(gt, now);
                 nextDay.invoke(gt);
                 days++;
-                if (now > 7.0f) {
-                    setNights.invoke(gt, (Integer) getNights.invoke(gt) + 1);
-                }
             } else {
                 setTod.invoke(gt, now);
             }

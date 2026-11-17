@@ -7,10 +7,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * While the bus fades out, read the files the reload will need, so they come
- * from the OS file cache instead of disk: the new maps' lot headers and
- * chunkdata, and this save's metagrid and zone files. Read-only, on a
- * low-priority daemon thread; the game parses them itself later.
+ * While the bus pulls away, read the files the mount will need, so they come
+ * from the OS file cache instead of disk: the new maps' lot headers, chunkdata
+ * and objects.lua. Read-only, on a low-priority daemon thread; the mount parses
+ * them itself.
  */
 public final class Prefetch {
     private Prefetch() {}
@@ -29,18 +29,6 @@ public final class Prefetch {
                     if (n.endsWith(".lotheader") || n.startsWith("chunkdata_") || n.equals("objects.lua")) {
                         files.add(f);
                     }
-                }
-            }
-            Object fs = Game.getStatic("zombie.ZomboidFileSystem", "instance");
-            String zone = (String) Game.call(fs, "getFileNameInCurrentSave", new Class<?>[] {String.class}, "map_zone.bin");
-            File save = new File(zone).getParentFile();
-            for (String n : new String[] {"map_zone.bin", "map_animals.bin", "map_meta.bin", "map_t.bin"}) {
-                files.add(new File(save, n));
-            }
-            File[] meta = new File(save, "metagrid").listFiles();
-            if (meta != null) {
-                for (File f : meta) {
-                    files.add(f);
                 }
             }
         } catch (Throwable t) {

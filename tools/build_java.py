@@ -32,7 +32,7 @@ def check_hook_access(classes_dir: Path) -> list[str]:
     public: the class, and the method or field. Returns what isn't."""
     javap = shutil.which("javap")
     if not javap:
-        return []
+        return ["javap not found on PATH: the hook access check cannot run (install a JDK)"]
     def dis(cls: str, flags: list[str]) -> str:
         return subprocess.run([javap, *flags, "-cp", str(classes_dir), cls], capture_output=True, text=True).stdout
     hooks = []
@@ -41,14 +41,25 @@ def check_hook_access(classes_dir: Path) -> list[str]:
             hooks.append(f.relative_to(classes_dir).with_suffix("").as_posix().replace("/", "."))
     refs = set()
     for h in hooks:
-        for m in re.finditer(r"// (?:Method|Field|InterfaceMethod) (maptomapbus/[\w$]+)\.([\w$<>]+)", dis(h, ["-c", "-p"])):
+        code = dis(h, ["-c", "-p"])
+        for m in re.finditer(r"// (?:Method|Field|InterfaceMethod) (maptomapbus/[\w$]+)\.([\w$<>]+)", code):
             refs.add((m.group(1).replace("/", "."), m.group(2)))
+        # checkcast, instanceof, new and class literals name the class alone.
+        for m in re.finditer(r"// class (maptomapbus/[\w$]+)", code):
+            refs.add((m.group(1).replace("/", "."), ""))
+        if "invokedynamic" in code:
+            refs.add((h, "<lambda or method reference in advice>"))
     problems = []
     for cls, member in sorted(refs):
         listing = dis(cls, ["-p"])
         header = next((l for l in listing.splitlines() if re.search(r"\b(class|enum|interface)\s+" + re.escape(cls) + r"\b", l)), "")
         if not header.lstrip().startswith("public"):
             problems.append(f"{cls} is not public")
+        if member.startswith("<lambda"):
+            problems.append(f"{cls}: advice uses a lambda or method reference, which compiles to a private method")
+            continue
+        if not member:
+            continue
         decl = [l for l in listing.splitlines() if re.search(r"[\s.]" + re.escape(member) + r"(\(|;)", l)]
         if decl and not any(l.strip().startswith("public") for l in decl):
             problems.append(f"{cls}.{member} is not public")
@@ -80,14 +91,16 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         OUT.parent.mkdir(parents=True, exist_ok=True)
         classes = sorted(Path(tmp).rglob("*.class"))
+        part = OUT.with_suffix(".jar.part")
         # Fixed timestamps so a rebuild of the same sources gives the same jar.
-        with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as jar:
+        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as jar:
             info = zipfile.ZipInfo("META-INF/MANIFEST.MF", date_time=(1980, 1, 1, 0, 0, 0))
             jar.writestr(info, "Manifest-Version: 1.0\r\nCreated-By: map-to-map-bus build_java.py\r\n\r\n")
             for c in classes:
                 info = zipfile.ZipInfo(c.relative_to(tmp).as_posix(), date_time=(1980, 1, 1, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED
                 jar.writestr(info, c.read_bytes())
+        os.replace(part, OUT)   # a failed build never leaves half a jar behind
     print(f"built {OUT.relative_to(ROOT)} ({len(classes)} classes)")
     return 0
 

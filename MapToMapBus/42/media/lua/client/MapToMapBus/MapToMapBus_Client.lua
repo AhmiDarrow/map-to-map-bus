@@ -100,23 +100,35 @@ local function refund(p)
 	if count > 0 then pcall(function() p:getInventory():AddItems(itemType, count) end) end
 end
 
-local function finish(p, ok, reason)
-	if trip.overlay then trip.overlay.target = 0 end
+local function stopTrip(p)
 	protect(p, false)
-	if trip.java then MapToMapBusJava.arrived() end -- the screen fades once the ride has lasted its minimum
-	if not ok then
-		refund(p)
-		HaloTextHelper.addBadText(p, getText(reason or "IGUI_MapToMapBus_AddFailed"))
-	end
 	trip = nil
 	Events.OnTick.Remove(onTick)
 end
 
-onTick = function()
-	if not trip then return end
+-- The ride is over. While the Java screen is still up (it stays for the ride's
+-- minimum length, or fades at once after a failure), the rider stays a ghost:
+-- the "landed" phase waits for the screen to go.
+local function finish(p, ok, reason)
+	if trip.overlay then trip.overlay.target = 0 end
+	if trip.java then MapToMapBusJava.arrived(not ok) end
+	if not ok then
+		refund(p)
+		HaloTextHelper.addBadText(p, getText(reason or "IGUI_MapToMapBus_AddFailed"))
+	end
+	if trip.java and MapToMapBusJava.screenUp() then
+		trip.phase, trip.t = "landed", 0
+	else
+		stopTrip(p)
+	end
+end
+
+local function tick()
 	local p = trip.player
 	trip.t = trip.t + 1
-	if trip.phase == "board" then
+	if trip.phase == "landed" then
+		if not MapToMapBusJava.screenUp() or trip.t > 60 * 60 * 6 then stopTrip(p) end
+	elseif trip.phase == "board" then
 		-- The Java screen fades itself in over 0.6 s; the Lua overlay reports its own alpha.
 		local covered = (trip.overlay and trip.overlay.alpha >= 1) or (not trip.overlay and trip.t >= 40)
 		if covered then trip.phase, trip.t = trip.mount and "mounting" or "teleport", 0 end
@@ -145,13 +157,28 @@ onTick = function()
 	end
 end
 
+-- A ride must always end: an error mid-ride refunds the fare and lets the rider go.
+onTick = function()
+	if not trip then return end
+	local ok, err = pcall(tick)
+	if not ok and trip then
+		print("[MapToMapBus] ride stopped by an error: " .. tostring(err))
+		local p = trip.player
+		pcall(finish, p, false, "IGUI_MapToMapBus_AddFailed")
+		if trip and trip.phase ~= "landed" then stopTrip(p) end
+	end
+end
+
 local function mapTitle(dir, fallback)
 	local ok, info = pcall(getMapInfo, dir)
 	return ok and info and info.title or fallback
 end
 
 local function depart(player, stop, line, from)
-	if trip then return end
+	if trip then
+		-- Already riding: this second ticket was paid for, so give it back.
+		return refund(player)
+	end
 	local java = MapToMapBusJava ~= nil
 	local loaded = M.stopLoaded(stop)
 	if not loaded and not java then
@@ -165,8 +192,7 @@ local function depart(player, stop, line, from)
 		-- The ride screen gets its words now, in the player's language.
 		local fromName = from and mapTitle(from.map, from.name) or ""
 		MapToMapBusJava.rideBegin(line.id, line.name, line.motto or "", fromName, mapTitle(stop.map, stop.name),
-			stop.name, getGameTime():getTimeOfDay(), trip.hours, tonumber(M.option("MinRideSeconds", 30)) or 30,
-			tostring(getWorld():getMap()))
+			stop.name, getGameTime():getTimeOfDay(), trip.hours, tonumber(M.option("MinRideSeconds", 30)) or 30)
 		if trip.mount then
 			local dirs = table.concat(M.worldDirs(stop.map), ";")
 			MapToMapBusJava.prefetch(dirs)
@@ -184,7 +210,8 @@ end
 
 local function onServerCommand(module, command, args)
 	if module ~= M.MOD_ID then return end
-	local player = getPlayer()
+	-- Split-screen: the reply names which local player bought the ticket.
+	local player = args and args.playerNum and getSpecificPlayer(args.playerNum) or getPlayer()
 	if not player then return end
 	if command == "depart" then
 		local stop, line = M.stops[args.to], M.lines[args.line]
@@ -202,7 +229,8 @@ local function hourText(h)
 end
 
 local function onRide(player, from, to, lineId)
-	sendClientCommand(player, M.MOD_ID, "ride", { from = from.id, to = to.id, line = lineId })
+	if trip then return end
+	sendClientCommand(player, M.MOD_ID, "ride", { from = from.id, to = to.id, line = lineId, playerNum = player:getPlayerNum() })
 end
 
 local function fareText()
@@ -215,7 +243,7 @@ local function fareText()
 end
 
 local function fillMenu(playerNum, context)
-	if not M.enabled() then return end
+	if not M.enabled() or trip then return end
 	local player = getSpecificPlayer(playerNum)
 	if not player or player:getVehicle() then return end
 	local stop = M.stopNear(player:getX(), player:getY())
@@ -291,7 +319,10 @@ Events.EveryOneMinute.Add(function()
 	local stop = M.stopNear(player:getX(), player:getY())
 	if not stop then return end
 	for _, lineId in ipairs(stop.lines) do
-		local key = stop.id .. ":" .. lineId .. ":" .. M.dayIndex()
+		-- One announcement per boarding window, even when it runs past midnight.
+		local _, arrive = M.schedule()
+		local windowDay = M.dayIndex() - (M.hour() < arrive and 1 or 0)
+		local key = stop.id .. ":" .. lineId .. ":" .. windowDay
 		if M.isBoarding(lineId) and #M.destinations(stop, lineId) > 0 and not announced[key] then
 			announced[key] = true
 			HaloTextHelper.addGoodText(player, getText("IGUI_MapToMapBus_Here", M.lines[lineId].name))

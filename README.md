@@ -1,6 +1,8 @@
 # Map to Map Bus
 
-Build 42 mod (id `MapToMapBus`). Buses run on a timetable between the maps loaded in your world. You keep the same save and the same character. It works with any map, and it doesn't need to know a map by name. It is a standalone mod. Map projects such as Springfield, MO can ship it in their Workshop item and register their own stops.
+A Build 42 mod (id `MapToMapBus`) that runs scheduled buses to any map you have installed and enabled: vanilla Kentucky or any map mod. You keep the same save and the same character. A ride to a map that isn't loaded yet adds it to the running world while the bus drives, so there's no reload and no other mod is loaded again.
+
+**Requires ZombieBuddy.** The map loading, the ride screen and the clock are Java.
 
 ## Lines
 
@@ -11,25 +13,24 @@ Build 42 mod (id `MapToMapBus`). Buses run on a timetable between the maps loade
 | Megabust | +4 | Fares from one dollar. Seats from none. |
 | Trailwaze | +6 | The long way, every way. |
 
-With the defaults, each line calls once every 7 days and starts on day 1 plus its shift. The bus arrives at 09:00 and waits 3 hours. The fare is 10 `Base.Money`. Every value is a sandbox option on the **Map to Map Bus** page, and each line can be switched off there.
+With the defaults, each line calls once every 7 days, starting on day 1 plus its shift. Days are calendar days, and day 0 is the date the game starts. The bus arrives at 09:00 and waits 3 hours. The fare is 10 `Base.Money`. Every value is a sandbox option on the **Map to Map Bus** page, and each line can be switched off there.
 
 ## Riding
 
 Stand within the stop radius (12 tiles by default) and right-click: **Bus stop: <name>**.
 
-- When a line's bus is in, you see **Ride the <line> to <stop>** for every stop that line serves in this world.
-- When it isn't, the menu shows the day and hour of the next bus.
+- **While a line's bus is in:** the menu shows **Ride the <line> to <stop>** for each stop that line serves, on every installed map.
+- **Otherwise:** it shows the day and hour of the next bus.
 
-During the ride the screen fades to black. The driver takes the fare, and you get off on the nearest open ground at the destination. A ride also costs the hunger, thirst, tiredness and boredom of the ride length. The clock does not move.
-
-## The one rule: same world
-
-A save loads one world: the map you picked on the new-game screen, plus every map that adds itself to it with `lots=`. A bus can only go to stops whose map folder is in that world (`getLotDirectories()`), and stops for maps you didn't load are hidden. To ride between two maps, they have to be loaded into one world without overlapping cells.
+A ride shows the ride screen for at least 30 seconds (sandbox **Shortest ride**): a bus on a Kentucky road, a sky that time-lapses through the trip, and a progress bar. While it's up, the rider is a ghost and can't be hurt. If the destination map isn't loaded, it's added while the bus drives. On arrival:
+- the rider is placed on open ground at the stop,
+- the clock moves forward by the trip (the real distance at the bus speed, 70 km/h by default, plus half an hour),
+- the rider takes the hunger, thirst, tiredness and boredom of those hours.
 
 ## Stops
 
-- **Vanilla Kentucky:** 11 towns are built in (`Stops/Vanilla_Kentucky.lua`).
-- **Maps with compatibility:** a map registers its own stops from shared Lua in its own mod. Guard the call so the file does nothing when the bus mod is off:
+- **Vanilla Kentucky:** 11 towns are built in (`Stops/Vanilla_Kentucky.lua`), each with its real latitude and longitude.
+- **Maps that add their own stops:** a map registers them from its own mod, in shared Lua. Guard the call so it does nothing when the bus mod is off:
 
 ```lua
 local mods = getActivatedMods()
@@ -37,28 +38,33 @@ if not (mods:contains("MapToMapBus") or mods:contains("\\MapToMapBus")) then ret
 require "MapToMapBus/MapToMapBus_Core"
 MapToMapBus.addStop{
   id = "mytown_depot", name = "My Town - Depot",
-  map = "My Map Folder",            -- folder under media/maps
-  x = 12345, y = 6789, z = 0,       -- riders land on open ground near here
+  map = "My Map Folder",              -- folder under media/maps
+  x = 12345, y = 6789, z = 0,         -- riders land on open ground near here
   lines = { "SlowHound", "Trailwaze" },
+  lat = 37.21, lon = -93.29,          -- optional: real place, for the trip's length
 }
 ```
 
-  A mod can also add its own line with `MapToMapBus.addLine{ id, name, motto, offset }`. You switch it off with a sandbox boolean named after its `id`.
-- **Every other map:** it gets one automatic stop at the center point in its `map.info` (`zoomX`/`zoomY`), served by all lines. The sandbox option **Stops for every map** turns this off. A map that registers its own stops gets no automatic stop.
+  A mod can also add a line with `MapToMapBus.addLine{ id, name, motto, offset }`. You switch it off with a sandbox boolean named after its `id`.
+- **Every other map:** it gets a stop at each of its spawn regions, the towns the new-game screen offers. They are read from `spawnregions.lua`, or from a town folder's `spawnpoints.lua`. A map with no spawn data gets one stop at its `map.info` centre. **Stops for every map** turns this off.
 
-## Status
+## Limits
 
-- Version 0.1.0.
-- Not yet tested in game. The timetable, map filtering, automatic stops and ticket office pass `tests/test_map_to_map_bus.py`.
-- Riding to maps outside the save's world is being designed and tested: see [docs/DESIGN.md](docs/DESIGN.md).
-- Multiplayer: the server checks the timetable and takes the fare, but the teleport runs on the client, and that is untested on a server.
-- There is no bus vehicle at the stop yet.
+- **Overlapping maps:** a map whose cells overlap a loaded map can't be added; the stop says so.
+- **Single player:** adding maps is single player only.
+- **The world grid:** it is sized at load to fit every enabled map (one-time; the explored world map is kept). A map enabled after a save was last loaded needs one load of that save before the bus can reach it.
 
 ## Project layout
 
 | Path | What it is |
 | --- | --- |
 | `MapToMapBus/` | The mod folder, as it goes into `Zomboid/mods` or a Workshop item's `Contents/mods` |
-| `docs/DESIGN.md` | How rides to maps outside the save's world work, and test results |
+| `java/src/maptomapbus/` | The Java side: live mount, ride screen, clock, grid bounds, explored-map fix, zone import |
+| `java/test/` | `RenderPreview` renders a ride-screen frame to a PNG, no game needed |
+| `docs/DESIGN.md` | How it works, why, and the in-game test results |
+| `docs/ride-screen-preview.html` | Browser preview of the ride screen |
 | `tests/test_map_to_map_bus.py` | Mock-runtime Lua tests (needs `pip install lupa`) |
-| `tools/install.py` | Copies the mod into `~/Zomboid/mods/MapToMapBus`; `--dest` installs it elsewhere, `--check` lists drift |
+| `tools/build_java.py` | Builds the jar. Refuses one whose hook code calls anything non-public |
+| `tools/install.py` | Copies the mod into `~/Zomboid/mods/MapToMapBus` (`--dest` elsewhere, `--check` lists drift, `--prune` removes leftovers) |
+
+Ahmi Pixel, the ride screen's font, is by Ahmi Darrow under the SIL Open Font License 1.1 (`MapToMapBus/42/media/MapToMapBus/AhmiPixel/`).

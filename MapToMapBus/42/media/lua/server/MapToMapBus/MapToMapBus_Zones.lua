@@ -6,18 +6,50 @@
 -- them with the zones saved last time, so a map added since then loses the
 -- kinds that are saved: plain, region, geometry, world-gen, vehicle (parking
 -- stalls) and animal zones. This registers those again, the same way vanilla
--- doMapZones (server/metazones/metazoneHandler.lua) does. Kinds that are not
--- saved (mannequins, room tones, water, spawn origins, basements) were
--- registered by vanilla on this load and are left alone.
+-- doMapZones (server/metazones/metazoneHandler.lua) does.
+-- Kinds that are not saved (mannequins, room tones, water, spawn origins,
+-- basements) are registered by vanilla on every load, so after a load they are
+-- already there. A map mounted mid-game (live = true) has had no load yet, so
+-- they are registered here too, with vanilla's own checks.
 
--- Kinds vanilla never takes from objects.lua (Build 42 builds them from the
--- biome maps), and kinds that survive a load.
-local SKIP = {
+-- Kinds vanilla never takes from objects.lua: Build 42 builds them from the biome maps.
+local BIOME = {
 	Vegitation = true, DeepForest = true, Forest = true, TownZone = true, Farm = true,
 	FarmLand = true, TrailerPark = true, Nav = true,
-	Basement = true, Mannequin = true, RoomTone = true, SpawnOrigin = true,
-	WaterFlow = true, WaterZone = true,
 }
+-- Kinds vanilla registers on every load (handled below only for a live mount).
+local EVERY_LOAD = {
+	Basement = true, Mannequin = true, RoomTone = true, SpawnOrigin = true, WaterFlow = true, WaterZone = true,
+}
+
+local function needs(v, keys)
+	if v.properties == nil then return false end
+	for _, k in ipairs(keys) do if v.properties[k] == nil then return false end end
+	return true
+end
+
+-- The kinds vanilla's metazoneHandler registers at load, the same way.
+local function registerEveryLoad(dir, v)
+	local w = getWorld()
+	if v.type == "Mannequin" then
+		if needs(v, {}) then w:registerMannequinZone(v.name, v.type, v.x, v.y, v.z, v.width, v.height, v.properties) end
+	elseif v.type == "RoomTone" then
+		if needs(v, {}) then w:registerRoomTone(v.name, v.type, v.x, v.y, v.z, v.width, v.height, v.properties) end
+	elseif v.type == "SpawnOrigin" then
+		w:registerSpawnOrigin(v.x, v.y, v.width, v.height, v.properties)
+	elseif v.type == "WaterFlow" then
+		if needs(v, { "WaterDirection", "WaterSpeed" }) then
+			w:registerWaterFlow(v.x, v.y, v.properties.WaterDirection, v.properties.WaterSpeed)
+		end
+	elseif v.type == "WaterZone" then
+		if needs(v, { "WaterGround", "WaterShore" }) then
+			w:registerWaterZone(v.x, v.y, v.x + v.width, v.y + v.height,
+				v.properties.WaterShore and 1.0 or 0.0, v.properties.WaterGround and 1.0 or 0.0)
+		end
+	elseif v.type == "Basement" then
+		Basements.getAPIv1():registerBasementSpawnLocation(dir, v.name, v.type, v.x, v.y, v.z, v.width, v.height, v.properties)
+	end
+end
 
 local function register(v)
 	if v.type == "Animal" then
@@ -44,25 +76,40 @@ local function register(v)
 	end
 end
 
-local function importFile(file, globalName)
+-- Map files fill a global table (objects, regions). It is borrowed for the
+-- read and put back as it was, and a broken file costs only its own zones.
+local function importFile(file, globalName, dir, live)
 	if not fileExists(file) then return 0 end
+	local saved = _G[globalName]
 	_G[globalName] = {}
-	reloadLuaFile(file)
-	local n = 0
-	for _, v in ipairs(_G[globalName] or {}) do
-		if not SKIP[v.type] then
-			local ok, err = pcall(register, v)
-			if ok then n = n + 1 else print("[MapToMapBus] zone " .. tostring(v.type) .. " in " .. file .. ": " .. tostring(err)) end
-		end
-		table.wipe(v)
+	local ok, err = pcall(reloadLuaFile, file)
+	local list = _G[globalName] or {}
+	_G[globalName] = saved
+	if not ok then
+		print("[MapToMapBus] could not read " .. file .. ": " .. tostring(err))
+		return 0
 	end
-	table.wipe(_G[globalName])
+	local n = 0
+	for _, v in ipairs(list) do
+		local fn = nil
+		if EVERY_LOAD[v.type] then
+			if live then fn = function() registerEveryLoad(dir, v) end end
+		elseif not BIOME[v.type] then
+			fn = function() register(v) end
+		end
+		if fn then
+			local done, why = pcall(fn)
+			if done then n = n + 1 else print("[MapToMapBus] zone " .. tostring(v.type) .. " in " .. file .. ": " .. tostring(why)) end
+		end
+	end
 	return n
 end
 
-function MapToMapBus_ImportZones(dir)
-	local n = importFile("media/maps/" .. dir .. "/objects.lua", "objects")
-	n = n + importFile("media/maps/" .. dir .. "/regions.lua", "regions")
+-- live: the map was mounted mid-game rather than loaded with the save.
+function MapToMapBus_ImportZones(dir, live)
+	live = live == true
+	local n = importFile("media/maps/" .. dir .. "/objects.lua", "objects", dir, live)
+	n = n + importFile("media/maps/" .. dir .. "/regions.lua", "regions", dir, live)
 	getWorld():checkVehiclesZones()
-	print("[MapToMapBus] imported " .. n .. " saved-kind zones for " .. dir)
+	print("[MapToMapBus] imported " .. n .. " zones for " .. dir .. (live and " (live mount)" or ""))
 end

@@ -28,10 +28,10 @@ public final class ZoneImport {
         running = true;
         try {
             Set<Long> occupied = new HashSet<>();
+            java.lang.reflect.Field zx = null, zy = null;
             for (Object zone : (List<?>) Game.get(metaGrid, "zones")) {
-                int x = (Integer) Game.call(zone, "getX", new Class<?>[0]);
-                int y = (Integer) Game.call(zone, "getY", new Class<?>[0]);
-                occupied.add(key(Math.floorDiv(x, 300), Math.floorDiv(y, 300)));
+                if (zx == null) { zx = zone.getClass().getField("x"); zy = zone.getClass().getField("y"); }
+                occupied.add(key(Math.floorDiv(zx.getInt(zone), 300), Math.floorDiv(zy.getInt(zone), 300)));
             }
             for (Object mf : Game.mapFiles()) {
                 String dir = Game.mapDirectoryName(mf);
@@ -40,7 +40,8 @@ public final class ZoneImport {
                     continue;
                 }
                 Log.info("no saved zones on " + dir + "; importing them from its objects.lua");
-                Game.callLua("MapToMapBus_ImportZones", dir);
+                // On a live mount the zone kinds vanilla registers only at load come in too.
+                Game.callLua("MapToMapBus_ImportZones", dir, LiveMount.committing);
             }
         } catch (Throwable t) {
             Log.error("zone import", t);

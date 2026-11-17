@@ -1,4 +1,20 @@
-# Map to Map Bus: riding to maps outside the save's world
+# Map to Map Bus: design
+
+## How it works now
+
+The sections after this one are the history: first a reload-based design, then the measurements that led to the live mount.
+
+- **At load (`Bounds`, `PatchCreateStep1`).** The world grid is widened to cover every enabled map's cells. Native pathfinding, zombie population and physics are sized from it once, so a map added later already has slots. `VisitedFix` rewrites `map_visited.bin` for the new bounds and keeps explored areas.
+- **The ride (Lua `MapToMapBus_Client`).** The server checks the timetable, the distance to the stop and the fare, then replies `depart`. The client puts up `RideScreen` and keeps the rider a ghost with god mode. A destination that isn't loaded is mounted:
+  - `LiveMount.start` parses its lot headers into a scratch grid on worker threads, using the game's own `MetaGridLoaderThread.loadCell`.
+  - `LiveMount.commit` runs on the game thread while chunk streaming waits (`PatchChunkLoad`). It registers the lot files, merges the cells, adds buildings and rooms, adds the map to the save's map list, and imports zones. On a live mount that includes the kinds vanilla only registers at load.
+  - A failed commit is taken back.
+  - Zombie density goes to the native population code on a background thread.
+- **Arrival.** Teleport, landing on open ground, ride cost, `Clock.advance` by the trip's hours. The rider stays protected until the screen is down (`Api.screenUp`). The screen stays at least the sandbox minimum and fades at once after a failure.
+- **Leaving the world mid-ride.** `PatchIngameExit` drops the screen and any mount in progress.
+- **Measured** (Springfield, 7,425 cells, into a Kentucky save): parse 5.2 s off-thread; game thread held 3.7 s (zones 2.4 s, buildings and rooms 1.1 s); map ready 9 s after boarding.
+- **Not built.** Offset mounting for overlapping maps. Loading only the current map per save (keeping the other maps' state in a side file). Basement placement for mounted maps (vanilla places basements once per save).
+
 
 ## Goal
 

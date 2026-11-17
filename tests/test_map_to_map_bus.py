@@ -37,15 +37,28 @@ Events = setmetatable({}, { __index = function(t, k)
 end })
 function fire(name, ...) for _, f in ipairs(Events[name].list) do f(...) end end
 
-CLOCK = { age = 0, tod = 9 }
+-- Modelled on zombie.GameTime: a calendar date (0-based month and day) and a
+-- time of day; world age counts from 07:00 and nights survived tick at 07:00.
+CLOCK = { y = 1993, m = 6, d = 8, tod = 9, nights = 0 }
+START = { y = 1993, m = 6, d = 8 }
+local DAYS = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
 function getGameTime()
-    return { getWorldAgeHours = function() return CLOCK.age end,
-             getTimeOfDay = function() return CLOCK.tod end }
+    return {
+        getYear = function() return CLOCK.y end, getMonth = function() return CLOCK.m end,
+        getDay = function() return CLOCK.d end, getTimeOfDay = function() return CLOCK.tod end,
+        getStartYear = function() return START.y end, getStartMonth = function() return START.m end,
+        getStartDay = function() return START.d end,
+        getWorldAgeHours = function()
+            return CLOCK.nights * 24 + (CLOCK.tod >= 7 and CLOCK.tod - 7 or CLOCK.tod + 17)
+        end,
+    }
 end
--- Set the clock to `day` days after a game that started at `startHour`.
+-- Set the clock to `day` calendar days after a game that started at `startHour`, at `hour`.
 function setClock(startHour, day, hour)
-    CLOCK.age = day * 24 + hour - startHour
-    CLOCK.tod = hour
+    local y, m, d = START.y, START.m, START.d + day
+    while d >= DAYS[m + 1] do d = d - DAYS[m + 1]; m = m + 1; if m == 12 then m = 0; y = y + 1 end end
+    CLOCK.y, CLOCK.m, CLOCK.d, CLOCK.tod = y, m, d, hour
+    CLOCK.nights = day + ((startHour < 7 and hour > 7) and 1 or 0) - ((startHour >= 7 and hour < 7) and 1 or 0)
 end
 
 LOTS = List({ "Muldraugh, KY" })
@@ -144,9 +157,11 @@ def test_clock_and_timetable():
     lua, req = runtime()
     load_all(lua, req)
     e = lua.eval
-    for start in (7, 9, 20, 0):
+    for start in (7, 9, 20, 0, 5):
         lua.execute(f"setClock({start}, 0, {start})")
         check(e("MapToMapBus.dayIndex()") == 0, f"start {start}:00 is day 0")
+        lua.execute(f"setClock({start}, 0, 23)")
+        check(e("MapToMapBus.dayIndex()") == 0, f"start {start}:00, 23:00 the same day is still day 0")
         lua.execute(f"setClock({start}, 3, 1)")
         check(e("MapToMapBus.dayIndex()") == 3, f"start {start}:00, 01:00 three days on is day 3")
     # Defaults: weekly, first day 1, Slow Hound offset 0, Doxson Sprint offset 2.
@@ -242,7 +257,7 @@ def test_other_worlds_need_java():
     names = sorted(str(s.name) for s in e("MapToMapBus.destinations(mul, 'SlowHound')").values())
     check("Testville Depot" in names, "Slow Hound from Muldraugh offers Testville, a map not in the save")
     dirs = list(e("MapToMapBus.worldDirs('Testville')").values())
-    check([str(d) for d in dirs] == ["Testville"], "a ride adds the destination's whole world group")
+    check([str(d) for d in dirs] == ["Testville"], "the destination's world group is what gets mounted")
     lua.execute("isClient = function() return true end")
     check(e("MapToMapBus.reach(tv)") is None, "no adding maps in multiplayer")
 
@@ -361,6 +376,75 @@ def test_spawn_region_stops():
     check(str(lua.eval("SpawnRegions()")) == "the game's own" and str(lua.eval("SpawnPoints")) == "untouched",
           "the global SpawnRegions and SpawnPoints are left as they were")
     check(lua.eval("MapToMapBus.stops['auto:Muldraugh, KY']") is None, "Kentucky has its own stops, so none are added")
+
+
+def test_sweep_fixes():
+    lua, req = runtime()
+    load_all(lua, req, "{ FirstDay = 365, TrailwazeOffset = 89 }")
+    e = lua.eval
+    lua.execute("setClock(9, 3, 10)")
+    check(e("MapToMapBus.nextServiceDay('Trailwaze')") == 454,
+          "a line that first calls on day 454 is found (FirstDay 365 + shift 89)")
+    lua.execute("MapToMapBus.addLine{ id = 'ModLine', name = 'Mod Line' }")
+    check(str(e("MapToMapBus.lines.ModLine.motto")) == "", "a line added without a motto gets an empty one")
+    lua.execute("setClock(9, 1, 10); MapToMapBus.lines.Trailwaze = nil")
+    lua.execute("SandboxVars.MapToMapBus.SlowHound = false")
+    ok, why = e("MapToMapBus.canRide(MapToMapBus.stops['ky_muldraugh'], MapToMapBus.stops['ky_westpoint'], 'SlowHound')")
+    check(not ok and str(why) == "IGUI_MapToMapBus_Off", "a switched-off line says so, not 'the bus has gone'")
+    lua.execute("SandboxVars.MapToMapBus.SlowHound = true; SandboxVars.MapToMapBus.SameMapTrips = true")
+    ok, why = e("MapToMapBus.canRide(MapToMapBus.stops['tv_depot'], MapToMapBus.stops['ky_muldraugh'], 'SlowHound')")
+    check(not ok and str(why) == "IGUI_MapToMapBus_NoRoute", "no departing from a stop on a map that isn't loaded")
+    check(e("MapToMapBus.civilDays(1993, 3, 1) - MapToMapBus.civilDays(1993, 2, 28)") == 1, "calendar days across February")
+    check(e("MapToMapBus.civilDays(1996, 3, 1) - MapToMapBus.civilDays(1996, 2, 28)") == 2, "and across a leap day")
+
+
+def test_auto_stop_lines_are_copies():
+    lua, req = runtime()
+    lua.execute("GROUPS = { { 'Muldraugh, KY' }, { 'Bareland' } }")
+    lua.execute("MAPINFO['Bareland'] = { title = 'Bareland', zoomX = 7000, zoomY = 8000 }")
+    load_all(lua, req)
+    lua.execute("MapToMapBus.ensureAutoStops(); table.insert(MapToMapBus.stops['auto:Bareland'].lines, 'Extra')")
+    check(len(list(lua.eval("MapToMapBus.lineOrder").values())) == 4, "changing an automatic stop's lines leaves the line order alone")
+
+
+def test_zone_import_live_and_globals():
+    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(r"""
+        CALLS = {}
+        local world = {}
+        for _, m in ipairs({ 'registerZone', 'registerAnimalZone', 'registerMannequinZone', 'registerRoomTone',
+                             'registerSpawnOrigin', 'registerWaterFlow', 'registerWaterZone', 'checkVehiclesZones' }) do
+            world[m] = function(_, ...) if m ~= 'checkVehiclesZones' then table.insert(CALLS, m) end end
+        end
+        world.registerVehiclesZone = function() table.insert(CALLS, 'registerVehiclesZone') return {} end
+        world.getMetaGrid = function() return { registerGeometryZone = function() end, registerWorldGenZone = function() end } end
+        function getWorld() return world end
+        Basements = { getAPIv1 = function() return { registerBasementSpawnLocation = function() table.insert(CALLS, 'basement') end } end }
+        objects = 'theirs'
+        regions = 'also theirs'
+        FILES = {
+            ['media/maps/T/objects.lua'] = [[ objects = {
+                { type = 'ParkingStall', x = 5, y = 5, z = 0, width = 3, height = 5 },
+                { type = 'Mannequin', x = 1, y = 1, z = 0, width = 1, height = 1, properties = {} },
+                { type = 'WaterZone', x = 1, y = 1, z = 0, width = 2, height = 2, properties = { WaterGround = true, WaterShore = false } },
+                { type = 'Basement', x = 1, y = 1, z = 0, width = 2, height = 2 },
+                { type = 'TownZone', x = 0, y = 0, z = 0, width = 300, height = 300 },
+            } ]],
+            ['media/maps/T/regions.lua'] = [[ this is not lua ]],
+        }
+        function fileExists(f) return FILES[f] ~= nil end
+        function reloadLuaFile(f) local fn = assert(loadstring(FILES[f])); fn() end
+    """)
+    lua.execute((LUA / "server" / "MapToMapBus" / "MapToMapBus_Zones.lua").read_text(encoding="utf-8"))
+    lua.execute("MapToMapBus_ImportZones('T', false)")
+    calls = sorted(str(c) for c in lua.eval("CALLS").values())
+    check(calls == ["registerVehiclesZone"], "after a load: only the saved kinds (parking), not the every-load kinds")
+    lua.execute("CALLS = {}; MapToMapBus_ImportZones('T', true)")
+    calls = sorted(str(c) for c in lua.eval("CALLS").values())
+    check(calls == ["basement", "registerMannequinZone", "registerVehiclesZone", "registerWaterZone"],
+          "live mount: mannequins, water and basements too; still no biome zones")
+    check(str(lua.eval("objects")) == "theirs" and str(lua.eval("regions")) == "also theirs",
+          "the objects and regions globals are put back")
 
 
 if __name__ == "__main__":

@@ -8,7 +8,6 @@ import java.util.List;
 /**
  * The game's classes, reached by reflection. The game is compiled for Java 25;
  * this jar is built with an older JDK, so it cannot link to them directly.
- * Every lookup is done once and cached.
  */
 public final class Game {
     private Game() {}
@@ -111,8 +110,8 @@ public final class Game {
         }
     }
 
-    /** Call a global Lua function with one argument; false if it is missing or failed. */
-    static boolean callLua(String function, Object arg) {
+    /** Call a global Lua function; false if it is missing or failed. */
+    static boolean callLua(String function, Object... args) {
         try {
             Object fn = callStatic("zombie.Lua.LuaManager", "getFunctionObject", new Class<?>[] {String.class}, function);
             if (fn == null) {
@@ -121,12 +120,12 @@ public final class Game {
             }
             Object caller = getStatic("zombie.Lua.LuaManager", "caller");
             Object thread = getStatic("zombie.Lua.LuaManager", "thread");
-            // pcallvoid has several 3-argument overloads; take (KahluaThread, Object, Object).
+            // pcallvoid(KahluaThread, Object function, Object[] args).
             Method pcall = null;
             for (Method m : caller.getClass().getMethods()) {
                 Class<?>[] p = m.getParameterTypes();
                 if (m.getName().equals("pcallvoid") && p.length == 3
-                        && p[0].isInstance(thread) && p[1] == Object.class && p[2] == Object.class) {
+                        && p[0].isInstance(thread) && p[1] == Object.class && p[2] == Object[].class) {
                     pcall = m;
                     break;
                 }
@@ -135,7 +134,7 @@ public final class Game {
                 Log.error("LuaCaller.pcallvoid not found", null);
                 return false;
             }
-            pcall.invoke(caller, thread, fn, arg);
+            pcall.invoke(caller, thread, fn, (Object) args);
             return true;
         } catch (Throwable t) {
             Log.error("calling Lua " + function, t);

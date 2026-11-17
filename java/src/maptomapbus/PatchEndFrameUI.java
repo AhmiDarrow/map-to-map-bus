@@ -11,9 +11,4 @@ public final class PatchEndFrameUI {
     public static void enter() {
         RideScreen.onEndFrameUI();
     }
-
-    @Patch.OnExit
-    public static void exit() {
-        RideScreen.onEndFrameUIExit();
-    }
 }

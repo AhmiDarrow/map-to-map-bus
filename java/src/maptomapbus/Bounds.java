@@ -19,8 +19,6 @@ import java.util.List;
 public final class Bounds {
     private Bounds() {}
 
-    private static int[] cached;   // minX, minY, maxX, maxY of every enabled map's lot cells
-
     /** OnEnter of IsoMetaGrid.CreateStep1. */
     public static void pin() {
         try {
@@ -45,8 +43,8 @@ public final class Bounds {
         }
     }
 
-    static synchronized int[] enabledMapsCells() throws Exception {
-        if (cached != null) return cached;
+    /** minX, minY, maxX, maxY of every enabled map's lot cells. Worked out per load: each save has its own mods. */
+    static int[] enabledMapsCells() throws Exception {
         Object groups = Game.cls("zombie.MapGroups").getConstructor().newInstance();
         Game.call(groups, "createGroups", new Class<?>[0]);
         List<?> maps = (List<?>) Game.call(groups, "getAllMapsInOrder", new Class<?>[0]);
@@ -68,7 +66,6 @@ public final class Bounds {
             }
         }
         if (minX > maxX) return null;
-        cached = new int[] {minX, minY, maxX, maxY};
-        return cached;
+        return new int[] {minX, minY, maxX, maxY};
     }
 }

@@ -10,5 +10,6 @@ public final class Log {
 
     public static void error(String msg, Throwable t) {
         System.err.println("[MapToMapBus] ERROR " + msg + (t == null ? "" : ": " + t));
+        if (t != null) t.printStackTrace();
     }
 }

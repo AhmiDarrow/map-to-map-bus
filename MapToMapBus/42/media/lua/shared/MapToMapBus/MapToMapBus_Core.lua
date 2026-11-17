@@ -29,6 +29,7 @@ M.stopOrder = M.stopOrder or {}
 -- offset: day shift used when the sandbox has no <id>Offset (lines added by other mods).
 function M.addLine(def)
 	assert(def and def.id and def.name, "MapToMapBus.addLine needs id and name")
+	def.motto = def.motto or ""
 	if not M.lines[def.id] then table.insert(M.lineOrder, def.id) end
 	M.lines[def.id] = def
 end
@@ -57,6 +58,19 @@ local function sv(key, fallback)
 end
 
 function M.option(key, fallback) return sv(key, fallback) end
+
+-- The timetable options, cleaned: interval >= 1 day, arrival hour, wait hours.
+function M.schedule()
+	return math.max(1, tonumber(sv("IntervalDays", 7)) or 7),
+		tonumber(sv("ArrivalHour", 9)) or 9,
+		tonumber(sv("WaitHours", 3)) or 3
+end
+
+-- First day a line calls: FirstDay plus the line's day shift.
+local function firstDay(lineId)
+	local line = M.lines[lineId]
+	return (tonumber(sv("FirstDay", 1)) or 1) + (tonumber(sv(lineId .. "Offset", line and line.offset or 0)) or 0)
+end
 function M.enabled() return sv("Enabled", true) end
 
 function M.lineEnabled(lineId)
@@ -69,11 +83,23 @@ end
 
 -- Clock --------------------------------------------------------------------
 
--- Whole days since the game started, counted at midnight (day 0 = start day).
+-- Days since 1 March 0000 for a calendar date (month 1..12, day 1..31), so the
+-- difference of two dates is a plain day count across months and leap years.
+local function civilDays(y, m, d)
+	if m <= 2 then y = y - 1; m = m + 12 end
+	return 365 * y + math.floor(y / 4) - math.floor(y / 100) + math.floor(y / 400)
+		+ math.floor((153 * (m - 3) + 2) / 5) + d
+end
+M.civilDays = civilDays
+
+-- Whole calendar days since the game started (day 0 = the start date). Counted
+-- from the game's own date, not its world age, which is anchored at 07:00 and
+-- would count a game started before 07:00 a day early.
 function M.dayIndex()
 	local gt = getGameTime()
-	local lastMidnight = gt:getWorldAgeHours() - gt:getTimeOfDay()
-	return math.ceil(lastMidnight / 24 - 0.0001)
+	-- GameTime months and days are 0-based.
+	return civilDays(gt:getYear(), gt:getMonth() + 1, gt:getDay() + 1)
+		- civilDays(gt:getStartYear(), gt:getStartMonth() + 1, gt:getStartDay() + 1)
 end
 
 function M.hour() return getGameTime():getTimeOfDay() end
@@ -81,8 +107,8 @@ function M.hour() return getGameTime():getTimeOfDay() end
 -- Does this line call on this day?
 function M.servesDay(lineId, day)
 	if not M.lineEnabled(lineId) then return false end
-	local interval = math.max(1, tonumber(sv("IntervalDays", 7)) or 7)
-	local first = (tonumber(sv("FirstDay", 1)) or 1) + (tonumber(sv(lineId .. "Offset", M.lines[lineId].offset or 0)) or 0)
+	local interval = M.schedule()
+	local first = firstDay(lineId)
 	if day < first then return false end
 	return (day - first) % interval == 0
 end
@@ -90,8 +116,7 @@ end
 -- Is the bus at the stop right now?
 function M.isBoarding(lineId)
 	local day, hour = M.dayIndex(), M.hour()
-	local arrive = tonumber(sv("ArrivalHour", 9)) or 9
-	local wait = tonumber(sv("WaitHours", 3)) or 3
+	local _, arrive, wait = M.schedule()
 	if M.servesDay(lineId, day) and hour >= arrive and hour < arrive + wait then return true end
 	-- A window that runs past midnight belongs to the day before.
 	if arrive + wait > 24 and M.servesDay(lineId, day - 1) and hour < arrive + wait - 24 then return true end
@@ -101,16 +126,14 @@ end
 -- Next day (>= today) this line calls, or nil when it is off.
 function M.nextServiceDay(lineId)
 	if not M.lineEnabled(lineId) then return nil end
+	local interval, arrive, wait = M.schedule()
 	local today = M.dayIndex()
-	local arrive = tonumber(sv("ArrivalHour", 9)) or 9
-	local wait = tonumber(sv("WaitHours", 3)) or 3
 	local start = today
 	if M.servesDay(lineId, today) and M.hour() >= arrive + wait then start = today + 1 end
-	local interval = math.max(1, tonumber(sv("IntervalDays", 7)) or 7)
-	for d = start, start + interval + 400 do
-		if M.servesDay(lineId, d) then return d end
-	end
-	return nil
+	-- The first calling day on or after start, worked out directly.
+	local first = firstDay(lineId)
+	local d = math.max(start, first)
+	return d + (interval - (d - first) % interval) % interval
 end
 
 -- World --------------------------------------------------------------------
@@ -155,15 +178,16 @@ function M.worlds()
 	end)
 	if not ok or #list == 0 then
 		-- No map groups (a dedicated server, or tests): each loaded map on its own.
-		list = {}
+		list, byDir = {}, {}
 		for d in pairs(M.loadedMaps()) do
 			local w = { dirs = { d } }
 			byDir[d] = w
 			table.insert(list, w)
 		end
 	end
-	worldCache = { list = list, byDir = byDir }
-	return worldCache
+	local result = { list = list, byDir = byDir }
+	if #list > 0 then worldCache = result end   -- an empty answer is retried next time
+	return result
 end
 
 function M.worldDirs(dir)
@@ -197,7 +221,6 @@ end
 
 -- Old-style spawn points (worldX/worldY plus posX/posY) count in 300-tile cells.
 local OLD_CELL = 300
-local function cellSize() return OLD_CELL end
 
 -- All points of a spawn file, as { x, y } in world tiles.
 local function spawnPointsOf(file)
@@ -216,8 +239,8 @@ local function spawnPointsOf(file)
 				local x, y = tonumber(p.posX), tonumber(p.posY)
 				if x and y then
 					if p.worldX and p.worldY then
-						x = tonumber(p.worldX) * cellSize() + x
-						y = tonumber(p.worldY) * cellSize() + y
+						x = tonumber(p.worldX) * OLD_CELL + x
+						y = tonumber(p.worldY) * OLD_CELL + y
 					end
 					table.insert(out, { x = math.floor(x), y = math.floor(y) })
 				end
@@ -278,7 +301,7 @@ local function addAutoStops(dir)
 		local p = centralPoint(spawnPointsOf(r.file))
 		if p then
 			M.addStop{ id = "auto:" .. dir .. ":" .. r.name, name = r.name, map = dir,
-				x = p.x, y = p.y, lines = M.lineOrder, auto = true }
+				x = p.x, y = p.y, lines = { unpack(M.lineOrder) }, auto = true }
 			n = n + 1
 		end
 	end
@@ -287,7 +310,7 @@ local function addAutoStops(dir)
 		local x, y = ok and info and tonumber(info.zoomX), ok and info and tonumber(info.zoomY)
 		if x and y and (x ~= 0 or y ~= 0) then
 			M.addStop{ id = "auto:" .. dir, name = (info.title or dir), map = dir,
-				x = math.floor(x), y = math.floor(y), lines = M.lineOrder, auto = true }
+				x = math.floor(x), y = math.floor(y), lines = { unpack(M.lineOrder) }, auto = true }
 			n = 1
 		end
 	end
@@ -353,6 +376,8 @@ function M.canRide(from, to, lineId)
 	if not M.enabled() then return false, "IGUI_MapToMapBus_Off" end
 	if not from or not to or not M.lines[lineId] then return false, "IGUI_MapToMapBus_NoRoute" end
 	if not hasLine(from, lineId) or not hasLine(to, lineId) then return false, "IGUI_MapToMapBus_NoRoute" end
+	if not M.lineEnabled(lineId) then return false, "IGUI_MapToMapBus_Off" end
+	if not M.stopLoaded(from) then return false, "IGUI_MapToMapBus_NoRoute" end
 	if not M.reach(to) then return false, "IGUI_MapToMapBus_NotInWorld" end
 	if to.map == from.map and not sv("SameMapTrips", false) then return false, "IGUI_MapToMapBus_NoRoute" end
 	if not M.isBoarding(lineId) then return false, "IGUI_MapToMapBus_NotHere" end

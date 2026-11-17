@@ -4,9 +4,11 @@
   python tools/install.py --dest PATH     install to PATH (a mod folder, e.g. inside a Workshop item)
   python tools/install.py --check         list files that differ; exit 1 if any
   python tools/install.py --force         copy even while the game runs
+  python tools/install.py --prune         also delete files the mod no longer has (a renamed
+                                          Lua file left behind would still load)
 
-Copies only what differs, never deletes. Exit codes: 0 done / in sync,
-1 drift (--check), 3 game running.
+Copies only what differs; deletes nothing unless --prune. Exit codes: 0 done / in sync,
+1 drift or extra files (--check), 3 game running.
 """
 from __future__ import annotations
 
@@ -45,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dest", type=Path, default=DEFAULT_DEST)
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--prune", action="store_true")
     args = ap.parse_args(argv)
     dest: Path = args.dest
     if not args.check and not args.force and pz_running():
@@ -64,8 +67,17 @@ def main(argv: list[str] | None = None) -> int:
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(data)
         print(f"copied {rel.as_posix()}")
+    wanted = {f.relative_to(SRC) for f in files()}
+    extras = sorted(p.relative_to(dest) for p in dest.rglob("*") if p.is_file() and p.relative_to(dest) not in wanted) \
+        if dest.is_dir() else []
+    for rel in extras:
+        if args.prune and not args.check:
+            (dest / rel).unlink()
+            print(f"removed {rel.as_posix()} (no longer in the mod)")
+        else:
+            print(f"EXTRA {rel.as_posix()} (not in the mod; --prune removes it)")
     if args.check:
-        return 1 if drift else 0
+        return 1 if drift or extras else 0
     (dest / "common").mkdir(parents=True, exist_ok=True)  # B42 wants the folder even when empty
     print(f"done, {drift} file(s) copied to {dest}")
     return 0

@@ -1,7 +1,6 @@
 name=Map to Map Bus
 id=MapToMapBus
 description=Scheduled buses that carry your character to any map you have installed and enabled, vanilla or modded. Same save, same character: a ride to a map that isn't loaded yet adds it to the running world while the bus drives, with no reload. Four lines: Slow Hound, Doxson Sprint, Megabust and Trailwaze. Schedule, fare, speed and lines are sandbox options. Maps with no stops of their own get stops at their spawn locations; map makers can add their own with one Lua call. Requires ZombieBuddy.
-poster=poster.png
 modversion=0.3.0
 versionMin=42.22
 require=\ZombieBuddy
