@@ -7,9 +7,9 @@
     "Sandbox_MapToMapBus_FirstDay": "First bus day",
     "Sandbox_MapToMapBus_FirstDay_tooltip": "Day of the first bus, counted in calendar days. Day 0 is the date the game starts.",
     "Sandbox_MapToMapBus_ArrivalHour": "Arrival hour",
-    "Sandbox_MapToMapBus_ArrivalHour_tooltip": "Hour of the day (0-23) the bus pulls in.",
+    "Sandbox_MapToMapBus_ArrivalHour_tooltip": "Hour of the day (0-23) the bus pulls in, when Bus waits dawn to dusk is off.",
     "Sandbox_MapToMapBus_WaitHours": "Hours at the stop",
-    "Sandbox_MapToMapBus_WaitHours_tooltip": "How long the bus waits before it leaves without you.",
+    "Sandbox_MapToMapBus_WaitHours_tooltip": "How long the bus waits before it leaves without you, when Bus waits dawn to dusk is off.",
     "Sandbox_MapToMapBus_TravelHours": "Ride length without coordinates (hours)",
     "Sandbox_MapToMapBus_TravelHours_tooltip": "Used when the stops don't say where they are in the real world. Otherwise the ride takes the real distance at the bus speed. The clock moves forward by the ride.",
     "Sandbox_MapToMapBus_FareItem": "Fare item",
@@ -39,7 +39,7 @@
     "Sandbox_MapToMapBus_LocalLines": "Local lines",
     "Sandbox_MapToMapBus_LocalLines_tooltip": "On, the local lines (Slow Hound, Trailwaze) run between the stops on their route within a map, the hub among them. Off, buses only go to other maps: Doxson Sprint hub to hub, Megabust from its link towns.",
     "Sandbox_MapToMapBus_ArrivalGraceSeconds": "Arrival grace (seconds)",
-    "Sandbox_MapToMapBus_ArrivalGraceSeconds_tooltip": "After a ride, zombies don't notice the rider and nothing can hurt them for this long, to get their bearings at the new stop. 0 turns it off.",
+    "Sandbox_MapToMapBus_ArrivalGraceSeconds_tooltip": "After a ride, for this long zombies don't notice the rider, nothing can hurt them, and zombies close by let go and stand idle, so the rider can walk away from the stop. 0 turns it off.",
     "Sandbox_MapToMapBus_SlowHoundFare": "Slow Hound: fare",
     "Sandbox_MapToMapBus_SlowHoundFare_tooltip": "How many of the fare item a Slow Hound ride costs. 0 rides free.",
     "Sandbox_MapToMapBus_DoxsonSprintFare": "Doxson Sprint: fare",
@@ -71,5 +71,7 @@
     "Sandbox_MapToMapBus_Megabust_tooltip": "Off, this line never calls; its stops show it as not running.",
     "Sandbox_MapToMapBus_Trailwaze_tooltip": "Off, this line never calls; its stops show it as not running.",
     "Sandbox_MapToMapBus_BusNews": "Bus news",
-    "Sandbox_MapToMapBus_BusNews_tooltip": "When a line's bus pulls in, every player is told, wherever they are (on a server, everyone online)."
+    "Sandbox_MapToMapBus_BusNews_tooltip": "When a line's bus pulls in, every player is told, wherever they are (on a server, everyone online).",
+    "Sandbox_MapToMapBus_DawnToDusk": "Bus waits dawn to dusk",
+    "Sandbox_MapToMapBus_DawnToDusk_tooltip": "On, the bus pulls in at dawn and leaves at dusk (they move with the seasons), so there is time to get across a town to the stop. Off, it uses Arrival hour and Hours at the stop."
 }

@@ -333,66 +333,12 @@ def beat_up(m: Model, line: str) -> None:
         m.box(BL, BL, y0, y0 + 1, 7, 10, "ram")
     m.where(lambda x, y, z: (x >= BL) & (smooth(x, y, z, 2, seed=seed + 9) > 0.72), "rust", only="ram")
 
-    # The passenger: a zombie roped upright to the ram, slumped, head lolling,
-    # arms hanging over the ropes. Built from tapered limbs, not blocks.
-    m.material("skin", (146, 150, 128), 0.09)
-    m.material("skinpale", (166, 168, 146), 0.07)
-    m.material("bruise", (104, 108, 96), 0.06)
-    m.material("shirt", (110, 104, 88), 0.09, grime=0.3)
-    m.material("pants", (58, 64, 78), 0.07, grime=0.2)
-    m.material("shoe", (40, 34, 30), 0.05)
-    m.material("socket", (40, 34, 32), 0.02)
-    m.material("gore", (70, 10, 10), 0.1)
+    # The passenger roped to the front is a real zombie, put there in game
+    # while the bus is in (server/MapToMapBus/MapToMapBus_Sites.lua).
     cx, cy = BL + 6.5, BW / 2
-    # Legs, a little apart, knees sagging forward.
-    for side in (-1, 1):
-        m.limb((cx, cy + side * 2.6, 22), (cx + 1.2, cy + side * 3.4, 12), 2.3, 1.9, "pants", 1.2)
-        m.limb((cx + 1.2, cy + side * 3.4, 12), (cx + 0.2, cy + side * 3.8, 3), 1.9, 1.5, "pants", 1.2)
-        m.limb((cx + 0.2, cy + side * 3.8, 2), (cx + 2.2, cy + side * 3.8, 1.5), 1.5, 1.4, "shoe", 1.0)
-    # One trouser leg torn away below the knee.
-    m.where(lambda x, y, z: (y < cy) & (z >= 4) & (z <= 10) & (x >= BL), "skin", only="pants")
-    # Torso, leaning out against the ropes, and the shoulders.
-    m.limb((cx, cy, 23), (cx + 1.0, cy, 34), 4.6, 4.4, "shirt", 1.7)
-    m.limb((cx + 0.8, cy - 5.5, 35), (cx + 0.8, cy + 5.5, 35), 2.4, 2.4, "shirt", 1.4)
-    # Neck and a drooping head, tipped forward and to one side.
-    m.limb((cx + 0.8, cy + 0.3, 36), (cx + 2.0, cy + 1.4, 38.5), 1.5, 1.4, "skin", 1.0)
-    m.limb((cx + 2.6, cy + 2.0, 40.5), (cx + 2.9, cy + 2.4, 42), 3.0, 2.8, "skin", 1.05)
-    # Arms: the left hangs over the chest rope, the right is hooked over the top
-    # rope with the forearm dangling. Sleeves to the elbow, bare forearms.
-    for (sh, el, ha) in (((cx + 0.8, cy - 6.5, 35), (cx + 2.3, cy - 12.5, 30), (cx + 3.4, cy - 14.5, 22.5)),
-                         ((cx + 0.8, cy + 6.5, 35), (cx + 1.6, cy + 12.5, 33.5), (cx + 3.2, cy + 15.5, 26))):
-        m.limb(sh, el, 1.8, 1.5, "shirt", 1.0)
-        m.limb(el, ha, 1.4, 1.1, "skin", 1.0)
-        m.limb(ha, (ha[0] + 0.6, ha[1] + (1 if ha[1] > cy else -1) * 0.6, ha[2] - 2.2), 1.3, 0.9, "skinpale", 1.0)
-    x, y, z = np.indices(m.shape)
-    ours = np.isin(m.mat, [m.id(n) for n in ("skin", "skinpale", "shirt", "pants")]) & (x >= BL)
-    # Torn shirt hem and holes, mottled dead skin.
-    hem = (m.mat == m.id("shirt")) & (z <= 25 + 2 * hashn(y, 0, 0, 3)) & (x >= BL)
-    m.mat[hem] = m.id("skin")
-    m.mat[(m.mat == m.id("shirt")) & (smooth(x, y, z, 1.4, seed=21) > 0.83)] = m.id("skin")
-    m.mat[(m.mat == m.id("skin")) & (smooth(x, y, z, 1.2, seed=22) > 0.74)] = m.id("bruise")
-    # Hair: ragged, over the back and top of the head.
-    hx, hy, hz = cx + 2.75, cy + 2.2, 41.2
-    head = (np.isin(m.mat, [m.id("skin"), m.id("bruise")])) & ((x - hx) ** 2 + (y - hy) ** 2 + (z - hz) ** 2 <= 16)
-    m.mat[head & ((z > hz + 0.6 + hashn(x, y, 0, 4) * 1.5) | (x < hx - 1.5))] = m.id("hair")
-    # Face (on the side toward the camera's view of the front): sunken eyes, a torn open mouth.
-    face_x = int(round(hx + 2.6))
-    for dy in (-1.3, 1.3):
-        m.box(face_x - 1, face_x, int(round(hy + dy)), int(round(hy + dy)), int(round(hz + 0.5)), int(round(hz + 0.5)), "socket")
-    m.box(face_x - 1, face_x, int(round(hy - 0.6)), int(round(hy + 0.6)), int(round(hz - 1.8)), int(round(hz - 1.2)), "gore")
-    # Straps: around chest, waist and legs, and back to the ram.
-    m.material("strap", (92, 72, 46), 0.05)
-    body = np.isin(m.mat, [m.id(n) for n in ("skin", "skinpale", "bruise", "shirt", "pants")]) & (x >= BL)
-    for zb in (30, 24, 10):
-        m.mat[body & (z == zb)] = m.id("strap")
-        m.box(BL + 3, int(cx), int(cy - 7), int(cy + 7), zb, zb, "strap") if zb != 10 else \
-            m.box(BL + 3, int(cx), int(cy - 6), int(cy + 6), zb, zb, "strap")
     # Blood: down the passenger and the ram, sprayed over the nose and front quarter.
-    m.where(lambda x, y, z: (x >= BL) & (smooth(x, y, z, 1.6, seed=seed + 13) > 0.7), "blood",
-            only=["shirt", "pants", "ram", "skin", "bruise"])
-    m.where(lambda x, y, z: (x >= BL) & (np.abs(y - (cy + 2)) <= 2.2 - (37 - z) * 0.05) & (z >= 22) & (z <= 37)
-            & (hashn(x, y, z // 2, seed) > 0.25), "blood2", only=["shirt", "skin", "bruise"])
-    m.where(lambda x, y, z: (x >= BL) & (z <= 20) & (hashn(x, y, 0, seed + 1) > 0.9), "blood", only=["pants", "ram", "strap"])
+    m.where(lambda x, y, z: (x >= BL) & (smooth(x, y, z, 1.6, seed=seed + 13) > 0.7), "blood", only=["ram"])
+    m.where(lambda x, y, z: (x >= BL) & (z <= 20) & (hashn(x, y, 0, seed + 1) > 0.9), "blood", only=["ram"])
     m.where(lambda x, y, z: ((x >= front - 1) | ((y >= near - 1) & (x > BL - 40))) & (z < 34)
             & (smooth(x, y, z, 1.8, seed=seed + 17) > 0.72), "blood",
             only=paintable + ["bumper", "grille", "lamp", "under"])
@@ -416,7 +362,20 @@ GLYPHS = {
 # of the other two; the front row there is the kerb where riders wait (kept
 # free, so nothing tall stands over them). A sign on the shelter roof says
 # BUS over the four lines' colours.
-WL, WW, WH = 96, 64, 90
+WL, WW, WH = 96, 64, 62
+# The booth is modelled at the old size and stretched upright, so it stands
+# about as tall as the parked bus and well above a person.
+BOOTH_STRETCH = 1.45
+
+
+def taller(m: "Model", k: float) -> "Model":
+    """The model stretched upward by k (nearest cell)."""
+    nz = int(round(m.shape[2] * k))
+    src = np.minimum((np.arange(nz) / k).astype(int), m.shape[2] - 1)
+    t = Model(m.shape[0], m.shape[1], nz)
+    t.names, t.colour, t.noise, t.grime = m.names, m.colour, m.noise, m.grime
+    t.mat = np.ascontiguousarray(m.mat[:, :, src])
+    return t
 
 
 def booth_model() -> Model:
@@ -508,25 +467,22 @@ def booth_model() -> Model:
     m.box(32, WL - 1, 2, 31, 51, 53, "roofing")
     m.paint(32, WL - 1, 30, 31, 51, 52, "trim")
 
-    # The sign: a board on two posts at the roof's front edge.
-    for x0 in (50, 78):
-        m.box(x0, x0 + 1, 27, 28, 54, 62, "metal")
-    m.box(44, 84, 26, 29, 62, 87, "sign")
-    m.paint(44, 84, 29, 29, 62, 62, "trim")
-    m.paint(44, 84, 29, 29, 87, 87, "trim")
-    m.paint(44, 44, 26, 29, 62, 87, "trim")
-    m.paint(84, 84, 26, 29, 62, 87, "trim")
-    x = 48
+    # The sign: a board across the kiosk's front above the ticket window,
+    # BUS over the four lines' colours (the tiles have no room above the roof).
+    m.box(3, 29, 61, 61, 42, 54, "sign")
+    m.paint(3, 29, 61, 61, 42, 42, "trim")
+    m.paint(3, 29, 61, 61, 54, 54, "trim")
+    x = 5
     for ch in "BUS":
         for r, row in enumerate(GLYPHS[ch]):
             for cx, bit in enumerate(row):
                 if bit == "1":
-                    m.box(x + cx * 3, x + cx * 3 + 2, 29, 29, 82 - r * 3, 84 - r * 3, "ink")
-        x += 12
+                    m.box(x + cx * 2, x + cx * 2 + 1, 61, 61, 52 - r * 2, 53 - r * 2, "ink")
+        x += 8
     for i, k in enumerate(("SlowHound", "DoxsonSprint", "Megabust", "Trailwaze")):
-        m.box(47 + i * 9, 54 + i * 9, 29, 29, 65, 67, k)
+        m.box(5 + i * 6, 9 + i * 6, 61, 61, 43, 43, k)
     beat_up_booth(m)
-    return m
+    return taller(m, BOOTH_STRETCH)
 
 
 def beat_up_booth(m: Model) -> None:
@@ -598,7 +554,8 @@ def render(m: Model, w: int, h: int):
     size = ((w + h) * VOX * 2, (w + h) * VOX + FLOOR_Y + 8)
     img = Image.new("RGBA", size, (0, 0, 0, 0))
     own = Image.new("I", size, 0)
-    d, do = ImageDraw.Draw(img), ImageDraw.Draw(own)
+    depth = Image.new("I", size, -10 ** 6)
+    d, do, dd = ImageDraw.Draw(img), ImageDraw.Draw(own), ImageDraw.Draw(depth)
 
     def corner(px, py, pz):
         return ox + (px - py) * 2, oy + (px + py) - pz * 2
@@ -644,7 +601,8 @@ def render(m: Model, w: int, h: int):
             c = tuple(max(0, min(255, round(v * k2))) for v in base)
             d.polygon(poly, fill=c + (255,))
             do.polygon(poly, fill=tile)
-    return img, own, (ox, oy)
+            dd.polygon(poly, fill=int((x + y + z + 1.5) * 16))
+    return img, own, depth, (ox, oy)
 
 
 def finish(img: Image.Image, own: Image.Image, w: int, h: int, origin):
@@ -700,7 +658,7 @@ def objects() -> list[dict]:
                 "solid": {(0, 0), (0, 1), (1, 0), (2, 0)}})
     out.append({"kind": "booth", "facing": "E", "w": 2, "h": 3, "model": turned(booth),
                 "solid": {(0, 0), (0, 1), (0, 2), (1, 2)}})
-    for line in LIVERIES:
+    for line in ():   # the parked bus is a 3D vehicle now (tools/make_bus_model.py)
         bus = placed(bus_model(line), 5, 2, 4, 8)
         # Along x (front east, door side south), and along y (front north,
         # door side east).
@@ -714,7 +672,7 @@ def objects() -> list[dict]:
 def build():
     sprites, layout = [], []
     for obj in objects():
-        img, own, origin = render(obj["model"], obj["w"], obj["h"])
+        img, own, depth, origin = render(obj["model"], obj["w"], obj["h"])
         tiles, whole = finish(img, own, obj["w"], obj["h"], origin)
         obj["whole"] = whole
         parts = []

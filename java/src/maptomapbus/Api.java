@@ -59,6 +59,11 @@ public final class Api {
         }
     }
 
+    /** Called after rideBegin: true when the ride goes to another map (town, country, town). */
+    public static void rideCrossMap(boolean crossMap) {
+        RideScreen.crossMap(crossMap);
+    }
+
     /** The ride is over; a failed ride's screen fades at once. */
     public static void arrived(boolean failed) {
         RideScreen.end(failed);

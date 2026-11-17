@@ -142,6 +142,9 @@ def runtime():
 
 def load_all(lua, req, sandbox="{}"):
     lua.execute(f"SandboxVars = {{ MapToMapBus = {sandbox} }}")
+    lua.execute("""local o = SandboxVars.MapToMapBus
+        if o.ArrivalHour == nil then o.ArrivalHour = 9 end
+        if o.WaitHours == nil then o.WaitHours = 3 end""")
     req("MapToMapBus/MapToMapBus_Core")
     req("MapToMapBus/Stops/Vanilla_Kentucky")
     req("MapToMapBus/MapToMapBus_Server")
@@ -507,6 +510,20 @@ def test_auto_stop_routes():
     check(lines["Smallton"] == ["SlowHound"] and lines["Hamlet"] == ["SlowHound"],
           "the rest take the local lines in turn")
     check(sum(1 for v in lines.values() if "Megabust" in v) == 1, "one Megabust link town per map")
+
+
+def test_dawn_to_dusk():
+    lua, req = runtime()
+    lua.execute("""function getClimateManager() return { getSeason = function() return {
+        getDawn = function() return 5.8 end, getDusk = function() return 20.4 end } end } end""")
+    load_all(lua, req, "{ DawnToDusk = true }")
+    e = lua.eval
+    lua.execute("_, A, W = MapToMapBus.schedule()")
+    check(e("A") == 5 and e("W") == 16, "dawn to dusk: in from 05:00 (dawn 05:48) until 21:00 (dusk 20:24)")
+    lua.execute("setClock(9, 1, 19.5)")
+    check(e("MapToMapBus.isBoarding('SlowHound')"), "so the bus is still in at half past seven in the evening")
+    lua.execute("SandboxVars.MapToMapBus.DawnToDusk = false; _, A, W = MapToMapBus.schedule()")
+    check(e("A") == 9 and e("W") == 3, "off: the fixed arrival hour and wait")
 
 
 def test_options():

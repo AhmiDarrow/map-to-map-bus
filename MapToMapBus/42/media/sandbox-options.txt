@@ -12,12 +12,16 @@ option MapToMapBus.FirstDay = {
 	type = integer, min = 0, max = 365, default = 1, page = MapToMapBus, translation = MapToMapBus_FirstDay,
 }
 
+option MapToMapBus.DawnToDusk = {
+	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_DawnToDusk,
+}
+
 option MapToMapBus.ArrivalHour = {
-	type = integer, min = 0, max = 23, default = 9, page = MapToMapBus, translation = MapToMapBus_ArrivalHour,
+	type = integer, min = 0, max = 23, default = 6, page = MapToMapBus, translation = MapToMapBus_ArrivalHour,
 }
 
 option MapToMapBus.WaitHours = {
-	type = integer, min = 1, max = 24, default = 3, page = MapToMapBus, translation = MapToMapBus_WaitHours,
+	type = integer, min = 1, max = 24, default = 14, page = MapToMapBus, translation = MapToMapBus_WaitHours,
 }
 
 option MapToMapBus.TravelHours = {
@@ -101,7 +105,7 @@ option MapToMapBus.MinRideSeconds = {
 }
 
 option MapToMapBus.ArrivalGraceSeconds = {
-	type = integer, min = 0, max = 60, default = 10, page = MapToMapBus, translation = MapToMapBus_ArrivalGraceSeconds,
+	type = integer, min = 0, max = 60, default = 15, page = MapToMapBus, translation = MapToMapBus_ArrivalGraceSeconds,
 }
 
 option MapToMapBus.StopHours = {

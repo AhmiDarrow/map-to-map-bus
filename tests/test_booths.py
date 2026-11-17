@@ -54,12 +54,43 @@ function makeSquare(x, y, z)
     function sq:RecalcAllWithNeighbours() end
     return sq
 end
+VEHICLES = {}
 CELL = { getGridSquare = function(_, x, y, z)
     if z ~= 0 then return nil end
     local k = x .. "," .. y
     SQUARES[k] = SQUARES[k] or makeSquare(x, y, z)
     return SQUARES[k]
-end }
+end, getVehicles = function() error('a set in B42: not indexable from Lua') end }
+-- Directions as the game numbers them: N 0, W 90, S 180, E 270.
+IsoDirections = {}
+for name, deg in pairs({ N = 0, W = 90, S = 180, E = 270 }) do
+    IsoDirections[name] = { name = name, toAngleDegrees = function() return deg end }
+end
+-- The game's addVehicleDebug: the vehicle's centre on the square's corner.
+function addVehicleDebug(script, dir, skin, sq)
+    local v = { script = script, skin = skin, x = sq.x, y = sq.y, md = {}, yaw = nil }
+    function v:getScriptName() return self.script end
+    function v:getModData() return self.md end
+    function v:getId() return 1 end
+    function v:getX() return self.x end
+    function v:getY() return self.y end
+    function v:setAngles(_, y, _) self.yaw = y end
+    function v:setRust() end
+    function v:permanentlyRemove()
+        self.removed = true
+        for _, q in pairs(SQUARES) do if q.vehicle == self then q.vehicle = nil end end
+        for i, o in ipairs(VEHICLES) do if o == self then table.remove(VEHICLES, i) return end end
+    end
+    table.insert(VEHICLES, v)
+    function v:isRemovedFromWorld() return self.removed == true end
+    -- It stands on the squares round its centre.
+    for dx = -2, 2 do for dy = -1, 1 do
+        local q = getCell():getGridSquare(sq.x + dx, sq.y + dy, 0)
+        if q then q.vehicle = v end
+    end end
+    fire('OnSpawnVehicleEnd', v)
+    return v
+end
 function getCell() return CELL end
 STORE = STORE or {}
 ModData = { getOrCreate = function(k) STORE[k] = STORE[k] or {} return STORE[k] end,
@@ -101,15 +132,24 @@ def test_booth_and_bus():
     h.check(e("MapToMapBus.stops.tv_depot.x0") == 51740, "and remembers where it was registered")
     booth_tiles = e("countOurs()")
     h.check(booth_tiles == 6, f"the booth is six tiles ({booth_tiles})")
-    lua.execute("setClock(9, 1, 10); fire('EveryOneMinute')")
-    h.check(e("countOurs()") == 16, "on a bus day the Slow Hound's bus parks by the booth (10 tiles)")
+    lua.execute("setClock(9, 1, 10); fire('EveryOneMinute'); fire('OnTick')")
+    h.check(e("#VEHICLES") == 1 and str(e("VEHICLES[1].script")) == "Base.M2M_Bus",
+            "on a bus day the Slow Hound's bus, a vehicle, parks in the bay")
+    h.check(e("VEHICLES[1].skin") == 0 and str(e("VEHICLES[1].md.MapToMapBus")) == "tv_depot",
+            "in the Slow Hound's livery, tagged with its stop")
+    h.check(e("VEHICLES[1].yaw") == 90 and e("VEHICLES[1].y") == by + 3,
+            "facing east along the kerb, its centre on the bay's centre line")
     h.check(str(e("ModData.getOrCreate('MapToMapBus').buses.tv_depot.line")) == "SlowHound", "and the save knows which")
     h.check((e("HORNS") or 0) == 1, "it sounds its horn once")
-    lua.execute("fire('EveryOneMinute')")
-    h.check(e("countOurs()") == 16 and e("HORNS") == 1, "a minute later nothing changes")
+    lua.execute("fire('EveryOneMinute'); fire('OnTick')")
+    h.check(e("#VEHICLES") == 1 and e("HORNS") == 1, "a minute later nothing changes")
     lua.execute("setClock(9, 1, 13); fire('EveryOneMinute')")
-    h.check(e("countOurs()") == 6, "when the window closes the bus is gone, the booth stays")
+    h.check(e("#VEHICLES") == 0 and e("countOurs()") == 6, "when the window closes the bus is gone, the booth stays")
     h.check(e("ModData.getOrCreate('MapToMapBus').buses.tv_depot") is None, "and the save forgets it")
+    # A bus from an old save, loaded after its line left: taken away.
+    lua.execute("""V = addVehicleDebug('Base.M2M_Bus', IsoDirections.E, 0, getCell():getGridSquare(1, 1, 0))
+        V.md.MapToMapBus = 'tv_depot'; V.md.MapToMapBusLine = 'SlowHound'; fire('OnTick')""")
+    h.check(e("#VEHICLES") == 0, "a stale bus from an old save is taken away when it appears")
     # A stop and a world object: right-clicking a booth tile finds its stop.
     lua.execute("""
         local sq = getCell():getGridSquare(MapToMapBus.stops.tv_depot.booth.x, MapToMapBus.stops.tv_depot.booth.y, 0)
@@ -175,6 +215,19 @@ def test_cars_in_the_bay():
             "a wreck the map left there: cleared, and the booth goes up")
 
 
+def test_old_live_trophy_goes():
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("""Z = { md = { MapToMapBus = 'tv_depot' } }
+        function Z:hasModData() return true end
+        function Z:getModData() return self.md end
+        function Z:isDead() return false end
+        function Z:removeFromWorld() self.removed = true end
+        function Z:removeFromSquare() end
+        fire('OnZombieUpdate', Z)""")
+    h.check(e("Z.removed") is True, "a live trophy zombie from an older version is taken away")
+
+
 def test_quiet_when_nothing_changes():
     lua, _ = world()
     e = lua.eval
@@ -198,8 +251,10 @@ def test_kentucky_spots():
 def test_tiles_table():
     lua, _ = world()
     e = lua.eval
-    for kind, n in (("booth.S", 6), ("booth.E", 6), ("bus.Megabust.E", 10), ("bus.Trailwaze.N", 10)):
+    for kind, n in (("booth.S", 6), ("booth.E", 6)):
         h.check(e(f"#MapToMapBus.Tiles.{kind}.parts") == n, f"{kind} has {n} sprites")
+    h.check(e("MapToMapBus.busTiles('SlowHound', 'E').w") == 5 and e("MapToMapBus.busTiles('X', 'N').h") == 5,
+            "the bus bay is 5 x 2 squares, or 2 x 5 facing north")
 
 
 if __name__ == "__main__":

@@ -301,34 +301,145 @@ local function horn(sq)
 	if r > 0 then pcall(function() addSound(nil, sq:getX(), sq:getY(), sq:getZ(), r, r) end) end
 end
 
+-- The parked bus: a vehicle (Base.M2M_Bus, a prop with no seats, engine,
+-- doors or tank: nobody can get in, drive it, loot it or tow it). It is put
+-- in the bay when its line's bus is in and taken away when it leaves. A bus
+-- found with no record (a save made while it was in, loaded after it left)
+-- is taken away when it appears.
+
+-- A stop's bus: the one we spawned or saw load, else whatever stands in its
+-- bay. (The cell's vehicle list is a set in B42; it can't be indexed from Lua.)
+M.parkedBuses = M.parkedBuses or {}
+
+local function findBus(stopId)
+	local v = M.parkedBuses[stopId]
+	if v then
+		local gone = true
+		pcall(function() gone = v:isRemovedFromWorld() end)
+		if not gone then return v end
+		M.parkedBuses[stopId] = nil
+	end
+	local stop, parked = M.stops[stopId], ModData.exists("MapToMapBus") and M.siteData().buses[stopId]
+	local b = stop and stop.booth
+	if not b then return nil end
+	local L = M.LAYOUT[b.f]
+	local bay = M.busTiles("SlowHound", L.busFacing)
+	local bx, by = b.x + L.bus[1], b.y + L.bus[2]
+	for dy = -1, bay.h do
+		for dx = -1, bay.w do
+			local sq = getCell():getGridSquare(bx + dx, by + dy, b.z)
+			local c = sq and sq:getVehicleContainer()
+			if c and M.isBusVehicle(c) and c:getModData().MapToMapBus == stopId then
+				M.parkedBuses[stopId] = c
+				return c
+			end
+		end
+	end
+end
+
+local function removeBus(v)
+	if not v then return end
+	local id = v:getModData().MapToMapBus
+	if id and M.parkedBuses[id] == v then M.parkedBuses[id] = nil end
+	pcall(function() v:permanentlyRemove() end)
+end
+
+local spawning = false
+local function spawnBus(stop, lineId, cx, cy, z, facing)
+	local sq = getCell():getGridSquare(math.floor(cx), math.floor(cy), z)
+	if not sq then return nil end
+	local dir = IsoDirections[facing]
+	spawning = true
+	local ok, v = pcall(addVehicleDebug, M.BUS_SCRIPT, dir, M.BUS_SKINS[lineId] or 0, sq)
+	spawning = false
+	if not ok or not v or v:getId() == -1 then
+		print("MapToMapBus: the bus for " .. stop.id .. " couldn't be put in its bay")
+		return nil
+	end
+	local md = v:getModData()
+	md.MapToMapBus, md.MapToMapBusLine = stop.id, lineId
+	M.parkedBuses[stop.id] = v
+	pcall(function()
+		local yaw = (dir:toAngleDegrees() + 180) % 360
+		v:setAngles(0, yaw + 5, 0)   -- the game skips a turn under a degree; go past and back
+		v:setAngles(0, yaw, 0)
+	end)
+	pcall(function() v:setRust(0) end)
+	return v
+end
+
+local stale = {}
+Events.OnSpawnVehicleEnd.Add(function(v)
+	if spawning or not M.isBusVehicle(v) then return end
+	table.insert(stale, v)
+end)
+Events.OnTick.Add(function()
+	if #stale == 0 then return end
+	local list = stale
+	stale = {}
+	for _, v in ipairs(list) do
+		local id = v:getModData().MapToMapBus
+		local parked = id and ModData.exists("MapToMapBus") and M.siteData().buses[id]
+		if not parked or parked.line ~= v:getModData().MapToMapBusLine or (M.parkedBuses[id] and M.parkedBuses[id] ~= v) then
+			removeBus(v)
+		else
+			M.parkedBuses[id] = v   -- a bus from the save, still in: this is its vehicle
+		end
+	end
+end)
+
+-- The trophy on the ram is part of the bus's model (tools/make_bus_model.py).
+-- Earlier versions put a live zombie there; one left in an old save goes.
+Events.OnZombieUpdate.Add(function(zed)
+	if zed:hasModData() and zed:getModData().MapToMapBus and not zed:isDead() then
+		pcall(function() zed:removeFromWorld() end)
+		pcall(function() zed:removeFromSquare() end)
+	end
+end)
+
 local function updateBus(stop)
 	local b = stop.booth
 	local L = M.LAYOUT[b.f]
 	local data = M.siteData()
 	local parked = data.buses[stop.id]
 	local due = M.option("ParkedBus", true) ~= false and busDue(stop) or nil
-	if (parked and parked.line == due) or (not parked and not due) then return end
 	local cell = getCell()
 	local bx, by = b.x + L.bus[1], b.y + L.bus[2]
-	local tiles = M.busTiles(due or "SlowHound", L.busFacing)
+	local bay = M.busTiles(due or "SlowHound", L.busFacing)
+	if parked and parked.line == due then
+		-- Still in. If its vehicle went missing (removed by hand, a crash),
+		-- put it back after it has been missing for two minutes.
+		if allLoaded(cell, bx, by, b.z, bay.w, bay.h) and not findBus(stop.id) then
+			parked.missing = (parked.missing or 0) + 1
+			if parked.missing >= 2 then
+				parked.missing = nil
+				spawnBus(stop, due, parked.cx, parked.cy, parked.z, parked.f)
+			end
+		else
+			parked.missing = nil
+		end
+		return
+	end
+	if not parked and not due then return end
 	if parked then
-		local old = M.busTiles(parked.line, parked.f or L.busFacing)
-		local px, py, pz = parked.x or bx, parked.y or by, parked.z or b.z
-		if not allLoaded(cell, px, py, pz, old.w, old.h) then return end
-		removeAt(cell, px, py, pz, old.w, old.h, stop.id)
+		removeBus(findBus(stop.id))   -- if its ground isn't loaded, it goes when it next appears
 		data.buses[stop.id] = nil
 		if isServer() then ModData.transmit("MapToMapBus") end
 	end
 	if due then
-		if not allLoaded(cell, bx, by, b.z, tiles.w, tiles.h) then return end
+		if not allLoaded(cell, bx, by, b.z, bay.w, bay.h) then return end
 		-- Wait for the bay to clear (a zombie, a parked car, the player).
-		for _, p in ipairs(tiles.parts) do
+		for _, p in ipairs(bay.parts) do
 			local sq = cell:getGridSquare(bx + p[1], by + p[2], b.z)
 			if not sq or sq:getVehicleContainer() or sq:getMovingObjects():size() > 0 then return end
 		end
-		place(tiles, bx, by, b.z, stop.id)
-		data.buses[stop.id] = { line = due, x = bx, y = by, z = b.z, f = L.busFacing }
-		horn(cell:getGridSquare(bx + 2, by + 1, b.z) or cell:getGridSquare(bx, by, b.z))
+		local cx, cy = bx + bay.w / 2, by + bay.h / 2
+		local record = { line = due, x = bx, y = by, z = b.z, f = L.busFacing }
+		data.buses[stop.id] = record   -- before the spawn, so the new bus isn't taken for a stale one
+		local v = spawnBus(stop, due, cx, cy, b.z, L.busFacing)
+		if not v then data.buses[stop.id] = nil return end
+		record.cx, record.cy = v:getX(), v:getY()
+		horn(cell:getGridSquare(math.floor(cx), math.floor(cy), b.z) or cell:getGridSquare(bx, by, b.z))
 		if isServer() then ModData.transmit("MapToMapBus") end
 	end
 end

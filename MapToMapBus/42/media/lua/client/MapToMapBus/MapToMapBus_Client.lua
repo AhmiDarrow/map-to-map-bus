@@ -112,7 +112,40 @@ local function closeTicket(p, ticket)
 	if ticket then sendClientCommand(p, M.MOD_ID, "done", { ticket = ticket, playerNum = p:getPlayerNum() }) end
 end
 
+-- During the arrival grace, ghost mode keeps new zombies from noticing the
+-- rider, but ones already close (the horn draws them to the stop) would still
+-- crowd round and pin them. So every zombie near the rider drops its target
+-- and stands idle until the grace is over; then they are let go.
+local CALM_RADIUS = 18
+
+local function calm(p)
+	local list = getCell():getZombieList()
+	local px, py = p:getX(), p:getY()
+	for i = 0, list:size() - 1 do
+		local zed = list:get(i)
+		if zed and not zed:isDead() and math.abs(zed:getX() - px) < CALM_RADIUS and math.abs(zed:getY() - py) < CALM_RADIUS
+				and not (zed:hasModData() and zed:getModData().MapToMapBus) then
+			pcall(function() zed:setTarget(nil) end)
+			if not trip.calmed[zed] then
+				local wasUseless = false
+				pcall(function() wasUseless = zed:isUseless() end)
+				trip.calmed[zed] = wasUseless
+				pcall(function() zed:setUseless(true) end)
+			end
+		end
+	end
+end
+
+local function release()
+	if not trip or not trip.calmed then return end
+	for zed, wasUseless in pairs(trip.calmed) do
+		pcall(function() zed:setUseless(wasUseless) end)
+	end
+	trip.calmed = nil
+end
+
 local function stopTrip(p)
+	release()
 	protect(p, false)
 	if trip and not trip.refunded then closeTicket(p, trip.ticket) end
 	trip = nil
@@ -127,10 +160,11 @@ end
 -- After a ride the rider stays unseen and unhurt a little longer (sandbox
 -- Arrival grace), to get their bearings before the dead notice them.
 local function startGrace(p)
-	local secs = tonumber(M.option("ArrivalGraceSeconds", 10)) or 10
+	local secs = tonumber(M.option("ArrivalGraceSeconds", 15)) or 10
 	local now = nowMs()
 	if secs <= 0 or not now then return stopTrip(p) end
-	trip.phase, trip.t, trip.graceEnd = "grace", 0, now + secs * 1000
+	trip.phase, trip.t, trip.graceEnd, trip.calmed = "grace", 0, now + secs * 1000, {}
+	calm(p)
 	HaloTextHelper.addGoodText(p, getText("IGUI_MapToMapBus_Grace", secs))
 end
 
@@ -159,11 +193,14 @@ local function tick()
 	local p = trip.player
 	trip.t = trip.t + 1
 	if trip.phase == "landed" then
+		trip.calmed = trip.calmed or {}
+		if trip.t % 10 == 0 then calm(p) end
 		if not MapToMapBusJava.screenUp() or trip.t > 60 * 60 * 6 then
 			if trip.ok then startGrace(p) else stopTrip(p) end
 		end
 	elseif trip.phase == "grace" then
 		local now = nowMs()
+		if trip.t % 10 == 0 then calm(p) end
 		if not now or now >= trip.graceEnd or trip.t > 60 * 120 then
 			HaloTextHelper.addBadText(p, getText("IGUI_MapToMapBus_GraceOver"))
 			stopTrip(p)
@@ -241,6 +278,10 @@ local function depart(player, stop, line, from, ticket)
 		local fromName = from and mapTitle(from.map, from.name) or ""
 		MapToMapBusJava.rideBegin(line.id, line.name, line.motto or "", fromName, mapTitle(stop.map, stop.name),
 			stop.name, getGameTime():getTimeOfDay(), trip.hours, tonumber(M.option("MinRideSeconds", 30)) or 30)
+		-- Between maps the ride screen's road leaves town and crosses country; within one it stays in town.
+		if MapToMapBusJava.rideCrossMap then
+			MapToMapBusJava.rideCrossMap(from ~= nil and from.map ~= stop.map)
+		end
 		if trip.mount then
 			local dirs = table.concat(M.worldDirs(stop.map), ";")
 			MapToMapBusJava.prefetch(dirs)
@@ -300,7 +341,7 @@ local function rideDetails(from, to, line, fare)
 		elseif days > 1 then when = when .. getText("IGUI_MapToMapBus_LaterDay", days) end
 		table.insert(out, getText("IGUI_MapToMapBus_ArrivesAt", when))
 	end
-	local grace = tonumber(M.option("ArrivalGraceSeconds", 10)) or 10
+	local grace = tonumber(M.option("ArrivalGraceSeconds", 15)) or 10
 	if grace > 0 then table.insert(out, getText("IGUI_MapToMapBus_GraceNote", grace)) end
 	local parts = {}
 	for _, s in ipairs(out) do if s then table.insert(parts, s) end end
@@ -401,8 +442,85 @@ Events.OnFillWorldObjectContextMenu.Add(function(playerNum, context, worldobject
 		end
 		if stop then break end
 	end
+	-- The parked bus is a vehicle: the game picks it from under the mouse.
+	if not stop and IsoObjectPicker and IsoObjectPicker.Instance then
+		local ok, v = pcall(function() return IsoObjectPicker.Instance:PickVehicle(getMouseXScaled(), getMouseYScaled()) end)
+		if ok and v then stop = M.vehicleStop(v) end
+	end
 	fillMenu(playerNum, context, stop)
 end)
+
+-- The parked bus is scenery: none of the game's vehicle menus (mechanics,
+-- towing, washing) apply to it. Its own menu is the bus stop's (above).
+-- The stop a player is at: a booth tile or the parked bus within reach.
+local function stopInReach(player)
+	local cell = getCell()
+	local px, py, pz = math.floor(player:getX()), math.floor(player:getY()), player:getZ()
+	for dy = -2, 2 do
+		for dx = -2, 2 do
+			local sq = cell:getGridSquare(px + dx, py + dy, pz)
+			if sq then
+				local objs = sq:getObjects()
+				for i = 0, objs:size() - 1 do
+					local stop = M.objectStop(objs:get(i))
+					if stop then return stop end
+				end
+				local v = sq:getVehicleContainer()
+				local stop = v and M.vehicleStop(v)
+				if stop then return stop end
+			end
+		end
+	end
+end
+
+-- Open the bus stop menu at the player, as a right-click would.
+function M.openStopMenu(playerNum, stop)
+	local player = getSpecificPlayer(playerNum)
+	if not player or not stop then return false end
+	local x, y = isoToScreenX(playerNum, player:getX(), player:getY(), player:getZ()),
+		isoToScreenY(playerNum, player:getX(), player:getY(), player:getZ())
+	local context = ISContextMenu.get(playerNum, x, y)
+	fillMenu(playerNum, context, stop)
+	if context.numOptions <= 1 then context:setVisible(false) return false end
+	return true
+end
+
+Events.OnKeyPressed.Add(function(key)
+	if key ~= getCore():getKey("Interact") then return end
+	for i = 0, getNumActivePlayers() - 1 do
+		local p = getSpecificPlayer(i)
+		if p and not p:isDead() and not p:getVehicle() and not trip then
+			local stop = stopInReach(p)
+			if stop then M.openStopMenu(i, stop) return end
+		end
+	end
+end)
+
+local function hookVehicleMenus()
+	if not ISVehicleMenu or ISVehicleMenu.mapToMapBusHooked then return end
+	ISVehicleMenu.mapToMapBusHooked = true
+	local fillOutside = ISVehicleMenu.FillMenuOutsideVehicle
+	ISVehicleMenu.FillMenuOutsideVehicle = function(player, context, vehicle, test)
+		if M.isBusVehicle(vehicle) then return end
+		return fillOutside(player, context, vehicle, test)
+	end
+	local radial = ISVehicleMenu.showRadialMenuOutside
+	ISVehicleMenu.showRadialMenuOutside = function(playerObj)
+		local ok, v = pcall(ISVehicleMenu.getVehicleToInteractWith, playerObj)
+		if ok and M.isBusVehicle(v) then
+			-- The vehicle interact on the bus opens the bus stop menu instead.
+			M.openStopMenu(playerObj:getPlayerNum(), M.vehicleStop(v))
+			return
+		end
+		return radial(playerObj)
+	end
+	local mechanic = ISVehicleMenu.onMechanic
+	ISVehicleMenu.onMechanic = function(playerObj, vehicle)
+		if M.isBusVehicle(vehicle) then return end
+		return mechanic(playerObj, vehicle)
+	end
+end
+Events.OnGameStart.Add(hookVehicleMenus)
 
 -- Booths and buses can't be knocked down: the sledgehammer and dismantle
 -- cursors pass them over. (No IsMoveAble or CanScrap on their tiles, so they

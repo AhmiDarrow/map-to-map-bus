@@ -32,6 +32,8 @@ M.stopOrder = M.stopOrder or {}
 --   "local"   runs within one map, between the stops that list it.
 --   "link"    runs between maps, between the stops that list it (one or two a map).
 --   "any"     (lines added by other mods, by default) between maps, any stop that lists it.
+-- zombie: { outfit, female }: no longer used (each line's trophy is painted
+--   into its bus's skin by tools/make_bus_model.py); kept for mods that set it.
 function M.addLine(def)
 	assert(def and def.id and def.name, "MapToMapBus.addLine needs id and name")
 	def.motto = def.motto or ""
@@ -55,10 +57,10 @@ function M.addStop(def)
 	M.stops[def.id] = def
 end
 
-M.addLine{ id = "SlowHound", kind = "local", offset = 0,    name = "Slow Hound",    color = { 0.55, 0.65, 0.85 }, motto = "Leave the driving to someone else." }
-M.addLine{ id = "DoxsonSprint", kind = "express", offset = 2, name = "Doxson Sprint", color = { 0.90, 0.55, 0.20 }, motto = "Nonstop, mostly." }
-M.addLine{ id = "Megabust", kind = "link", offset = 4,     name = "Megabust",      color = { 0.95, 0.80, 0.15 }, motto = "Fares from one dollar. Seats from none." }
-M.addLine{ id = "Trailwaze", kind = "local", offset = 6,    name = "Trailwaze",     color = { 0.35, 0.75, 0.45 }, motto = "The long way, every way." }
+M.addLine{ id = "SlowHound", zombie = { outfit = "Retiree", female = 0 }, kind = "local", offset = 0,    name = "Slow Hound",    color = { 0.55, 0.65, 0.85 }, motto = "Leave the driving to someone else." }
+M.addLine{ id = "DoxsonSprint", zombie = { outfit = "FitnessInstructor", female = 100 }, kind = "express", offset = 2, name = "Doxson Sprint", color = { 0.90, 0.55, 0.20 }, motto = "Nonstop, mostly." }
+M.addLine{ id = "Megabust", zombie = { outfit = "Hobbo", female = 0 }, kind = "link", offset = 4,     name = "Megabust",      color = { 0.95, 0.80, 0.15 }, motto = "Fares from one dollar. Seats from none." }
+M.addLine{ id = "Trailwaze", zombie = { outfit = "Ranger", female = 0 }, kind = "local", offset = 6,    name = "Trailwaze",     color = { 0.35, 0.75, 0.45 }, motto = "The long way, every way." }
 
 -- Sandbox ------------------------------------------------------------------
 
@@ -72,10 +74,25 @@ end
 function M.option(key, fallback) return sv(key, fallback) end
 
 -- The timetable options, cleaned: interval >= 1 day, arrival hour, wait hours.
+-- With Dawn to dusk (the default) the bus waits all day: from the game's own
+-- dawn to its dusk, which move with the seasons, so a rider has time to cross
+-- a town. Otherwise it keeps the fixed Arrival hour and Hours at the stop.
+local function daylight()
+	if sv("DawnToDusk", true) == false or not getClimateManager then return nil end
+	local ok, dawn, dusk = pcall(function()
+		local season = getClimateManager():getSeason()
+		return season:getDawn(), season:getDusk()
+	end)
+	if not ok or not dawn or not dusk or dusk <= dawn then return nil end
+	local arrive = math.floor(dawn)
+	return arrive, math.max(1, math.ceil(dusk) - arrive)
+end
+
 function M.schedule()
-	return math.max(1, tonumber(sv("IntervalDays", 7)) or 7),
-		tonumber(sv("ArrivalHour", 9)) or 9,
-		tonumber(sv("WaitHours", 3)) or 3
+	local interval = math.max(1, tonumber(sv("IntervalDays", 7)) or 7)
+	local arrive, wait = daylight()
+	if arrive then return interval, arrive, wait end
+	return interval, tonumber(sv("ArrivalHour", 6)) or 6, tonumber(sv("WaitHours", 14)) or 14
 end
 
 -- First day a line calls: FirstDay plus the line's day shift.

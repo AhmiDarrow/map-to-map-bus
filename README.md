@@ -9,7 +9,7 @@ A Project Zomboid Build 42 mod (id `MapToMapBus`) that runs scheduled buses betw
 ## In short
 
 1. Every town's bus stop gets a **booth**: a ticket kiosk and shelter, on the roadside.
-2. Each of the four **lines** calls on its own day of the week (all sandbox options), and its bus parks beside the booth while it waits.
+2. Each of the four **lines** calls on its own day of the week, and its bus waits beside the booth from dawn to dusk, time enough to get across town to it. All of it is sandbox options.
 3. Right-click the booth or the bus, read the **timetable**, pick a ride and pay the fare.
 4. The **ride screen** plays for at least 30 seconds while the destination loads. You step off at the other booth; the clock has moved on by the trip's length; and for 10 seconds the dead haven't noticed you yet.
 
@@ -17,22 +17,18 @@ A Project Zomboid Build 42 mod (id `MapToMapBus`) that runs scheduled buses betw
 
 ![The booth in both facings and the four buses](docs/booth-and-bus.png)
 
-The booth and the parked bus are drawn for the mod (`tools/make_tiles.py`) in the game's own isometric style. The bus is the ride screen's bus at about half the size of a real one. It shows years on the road after the end of the world: boarded and plated windows, mesh, rust, bullet holes, luggage on the roof, a welded ram, and a passenger roped to the front.
+The booth is drawn for the mod (`tools/make_tiles.py`) in the game's own isometric style. The parked bus is a 3D vehicle (`tools/make_bus_model.py`): beaten up, with boarded and plated windows, mesh, rust, bullet holes, luggage on the roof and a welded ram. It's a prop: nobody can get in, drive it, loot it or tow it.
 
-![The front of the bus: the ram and the zombie roped to it](docs/bus-front-zoom.png)
+Every bus carries a trophy on its ram: a dead zombie built from the game's own body and skins, a different one for each line, hung on spikes and bound with barbed wire.
 
-- **Building it:** a booth is built the first time a player comes near a stop. Stops can name their booth's spot; all Kentucky and Springfield stops do, each checked against the map (below). Other stops get the nearest open ground: the booth and kerb stay off the road, and the bus bay goes on a street, against a curb if there is one.
+- **Building it:** a booth is built the first time a player comes near a stop. Stops can name their booth's spot; all of vanilla Kentucky's do, each checked against the map. Other stops get the nearest open ground: the booth and kerb stay off the road, and the bus bay goes on a street, against a curb if there is one.
 - **What it can't do:** nothing can pick it up, scrap it or knock it down.
 - **The bus:** while a line's bus is in, it stands in the bay beside the booth and sounds its horn, which nearby zombies hear too. It's gone when the bus leaves.
 - **Parked cars:** the bay is cleared of wrecks the map left there, never of a car anyone has used. A booth waits for your car to move.
 
-![All four liveries, both facings](docs/tiles-preview.png)
-
 ## Routes
 
-![Route map: Kentucky and Springfield, their hubs, local lines and the links between them](docs/img/routes.png)
-
-Each map has one **hub**: in Kentucky, Louisville; in Springfield, Park Central Square. Every bus has its own kind of route:
+Each map has one **hub**: in vanilla Kentucky, Louisville. A map mod names its own hub, or gets one automatically. Every bus has its own kind of route:
 
 | Line | Route | Calls | Fare | Motto |
 | --- | --- | --- | --- | --- |
@@ -41,15 +37,15 @@ Each map has one **hub**: in Kentucky, Louisville; in Springfield, Park Central 
 | **Trailwaze** | Local: the other half and the hub | day 7, then weekly | 10 | The long way, every way. |
 | **Megabust** | Cheap link: one town per map to the other maps' link towns | day 5, then weekly | 3 | Fares from one dollar. Seats from none. |
 
-For example, to get from Riverside, KY to Nixa, MO:
-- **Through the hubs:** the Trailwaze to Louisville, the Doxson Sprint to the Square, then the Trailwaze to Nixa.
-- **The cheap way:** the Slow Hound to Muldraugh, then the Megabust to Battlefield.
+For example, to get from Riverside, KY to a town on another map:
+- **Through the hubs:** the Trailwaze to Louisville, the Doxson Sprint to the other map's hub, then that map's local line to the town.
+- **The cheap way:** the Slow Hound to Muldraugh, then the Megabust to the other map's link town.
 
-Buses arrive at 09:00 and wait 3 hours. Days are calendar days; day 0 is the date the game starts. Fares are `Base.Money`. Every number here is a sandbox option ([Options](#options)), and each line can be switched off.
+A bus pulls in at dawn and leaves at dusk; both move with the seasons. Days are calendar days; day 0 is the date the game starts. Fares are `Base.Money`. Every number here is a sandbox option ([Options](#options)), and each line can be switched off.
 
 ## Riding
 
-Right-click the booth or the bus: **Bus stop: <name>**.
+Right-click the booth or the bus, or press the interact key beside it: **Bus stop: <name>**.
 
 - **Timetable** opens a window with:
   - the lines calling here, with each one's route, next bus, how often it runs, fare, and where it goes from this stop (stops on other maps are marked)
@@ -66,10 +62,6 @@ Right-click the booth or the bus: **Bus stop: <name>**.
 
 ### The ride
 
-| Day | Night |
-| --- | --- |
-| ![Ride screen by day](docs/img/ride-day.png) | ![Ride screen at night](docs/img/ride-night.png) |
-
 The ride screen stays up for at least 30 seconds, however fast the map loads. A pixel bus drives a Kentucky road, dodging zombies and running some over. The sky starts at the hour you left and time-lapses through the trip, and a progress bar follows the map loading. While it's up, the rider is a ghost and can't be hurt.
 
 On arrival:
@@ -81,18 +73,9 @@ On arrival:
 ## Stops
 
 - **Vanilla Kentucky:** 12 towns are built in (`Stops/Vanilla_Kentucky.lua`), with Louisville as the hub. Each town's stop is in its commercial centre, found from the map's own shops and streets, and each has its real latitude and longitude.
-- **Springfield, Missouri:** ships its own 8 stops (in the Springfield mod), with the Square as the hub.
+- **Map mods:** they can ship their own stops (below). Every other map gets stops automatically.
 
-Every booth spot was checked against the map files with `tools/review_stops.py`. In these maps:
-- **Booth (red) and kerb (white):** on a sidewalk or open ground, never in the road.
-- **Bus bay (blue):** on the street.
-- **Map colours:** grey is road, light grey is sidewalk, red-brown is shops, brown is homes.
-
-| Kentucky | |
-| --- | --- |
-| ![Kentucky stops, 1 of 2](docs/stops/kentucky-a.png) | ![Kentucky stops, 2 of 2](docs/stops/kentucky-b.png) |
-
-![Springfield stops](docs/stops/springfield.png)
+Kentucky's booth spots were checked against the map files with `tools/review_stops.py`: booth and kerb on a sidewalk or open ground, never in the road; the bus bay on the street. Its pictures of each stop are in `docs/stops/`.
 
 ### Adding stops to your map
 
@@ -137,8 +120,9 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Buses running | `Enabled` | on | Off, no bus calls at any stop. |
 | Days between buses | `IntervalDays` | 7 (1–90) | Each line calls once every this many days. 7 is once a week. |
 | First bus day | `FirstDay` | 1 (0–365) | Day of the first bus, counted in calendar days. Day 0 is the date the game starts. |
-| Arrival hour | `ArrivalHour` | 9 (0–23) | Hour of the day (0-23) the bus pulls in. |
-| Hours at the stop | `WaitHours` | 3 (1–24) | How long the bus waits before it leaves without you. |
+| Bus waits dawn to dusk | `DawnToDusk` | on | On, the bus pulls in at dawn and leaves at dusk (they move with the seasons), so there is time to get across a town to the stop. Off, it uses Arrival hour and Hours at the stop. |
+| Arrival hour | `ArrivalHour` | 6 (0–23) | Hour of the day (0-23) the bus pulls in, when Bus waits dawn to dusk is off. |
+| Hours at the stop | `WaitHours` | 14 (1–24) | How long the bus waits before it leaves without you, when Bus waits dawn to dusk is off. |
 | Ride length without coordinates (hours) | `TravelHours` | 6 (0–48) | Used when the stops don't say where they are in the real world. Otherwise the ride takes the real distance at the bus speed. The clock moves forward by the ride. |
 | Fare item | `FareItem` | Base.Money | Full item type the driver takes, for example Base.Money. |
 | Fare amount | `FareCount` | 10 (0–1000) | The fare on lines added by other mods (the four built-in lines have their own fare options). |
@@ -159,7 +143,7 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Stops for every map | `AutoStops` | on | A map with no bus stops of its own gets one at each of its spawn locations (the towns the new-game screen offers), or one at its centre if it has none. |
 | Bus speed (km/h) | `BusSpeed` | 70 (10–200) | Average speed, stops included. The ride takes the real distance between stops at this speed, and the clock moves forward by that much. |
 | Shortest ride (seconds) | `MinRideSeconds` | 30 (0–300) | The ride screen stays up at least this long, however fast the new map loads. |
-| Arrival grace (seconds) | `ArrivalGraceSeconds` | 10 (0–60) | After a ride, zombies don't notice the rider and nothing can hurt them for this long, to get their bearings at the new stop. 0 turns it off. |
+| Arrival grace (seconds) | `ArrivalGraceSeconds` | 15 (0–60) | After a ride, for this long zombies don't notice the rider, nothing can hurt them, and zombies close by let go and stand idle, so the rider can walk away from the stop. 0 turns it off. |
 | Time at stops (hours) | `StopHours` | 0.5 (0–12) | Added to every trip's driving time (distance at the bus speed) for stops along the way. |
 | Rides take time | `AdvanceClock` | on | On, the clock moves forward by the trip's length when you arrive. Off, you arrive at the hour you left. |
 | Ride toll (%) | `RideToll` | 100 (0–300) | How much hunger, thirst, tiredness and boredom the hours on the bus cost you. 100 is an ordinary day's rate, 0 none. |
@@ -184,7 +168,7 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 
 ## How fast is it
 
-Measured adding Springfield (7,425 cells, about 149,000 buildings, about 188,000 zones) to a Kentucky save:
+Measured adding a large map mod (7,425 cells, about 149,000 buildings, about 188,000 zones) to a Kentucky save:
 
 - **Off the game thread, while the bus drives:**
   - parsing the map's cells
@@ -209,7 +193,6 @@ Details are in [`docs/DESIGN.md`](docs/DESIGN.md).
 | `tools/build_java.py` | Builds the jar. Refuses one whose hook code calls anything non-public |
 | `tools/make_tiles.py` | Draws the booth and bus tiles and writes the tile pack (`docs/tiles-preview.png`) |
 | `tools/review_stops.py` | Reads a map's cells around each stop and finds booth spots off the road with the bay on the street; draws `docs/stops/<id>.png` (dev tool, needs KnoxMap's `knoxlots.exe`) |
-| `tools/draw_routes.py` | Draws the route map (`docs/img/routes.png`) from the stop lists |
 | `tools/install.py` | Copies the mod into `~/Zomboid/mods/MapToMapBus` (`--dest` elsewhere, `--check` lists drift, `--prune` removes leftovers) |
 
 Ahmi Pixel, the ride screen's font, is by Ahmi Darrow under the SIL Open Font License 1.1 (`MapToMapBus/42/media/MapToMapBus/AhmiPixel/`).

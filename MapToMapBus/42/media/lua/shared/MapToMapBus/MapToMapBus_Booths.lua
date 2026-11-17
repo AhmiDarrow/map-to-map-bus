@@ -80,9 +80,29 @@ function M.objectStop(obj)
 	return id and M.stops[id] or nil
 end
 
--- The parked bus's tiles for a line (a line added by another mod borrows the
--- Slow Hound's paint).
+-- The bus bay: the squares the parked bus stands on, from its north-west
+-- corner. A bus facing east is 5 x 2 squares, one facing north 2 x 5.
 function M.busTiles(lineId, facing)
-	local set = M.Tiles.bus[lineId] or M.Tiles.bus.SlowHound
-	return set[facing]
+	local w, h = 5, 2
+	if facing == "N" then w, h = 2, 5 end
+	local parts = {}
+	for dy = 0, h - 1 do for dx = 0, w - 1 do table.insert(parts, { dx, dy }) end end
+	return { w = w, h = h, parts = parts }
+end
+
+-- The parked bus is a vehicle (media/scripts/vehicles/M2M_Bus.txt): its skins
+-- are the four lines, in this order.
+M.BUS_SCRIPT = "Base.M2M_Bus"
+M.BUS_SKINS = { SlowHound = 0, DoxsonSprint = 1, Megabust = 2, Trailwaze = 3 }
+
+function M.isBusVehicle(v)
+	local ok, name = pcall(function() return v:getScriptName() end)
+	return ok and name == M.BUS_SCRIPT
+end
+
+-- The stop a parked bus belongs to.
+function M.vehicleStop(v)
+	if not v or not M.isBusVehicle(v) then return nil end
+	local id = v:getModData().MapToMapBus
+	return id and M.stops[id] or nil
 end

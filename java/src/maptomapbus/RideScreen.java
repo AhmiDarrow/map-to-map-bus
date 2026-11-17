@@ -30,6 +30,14 @@ public final class RideScreen {
     private static float shown;          // progress drawn, eased toward the target
     private static Method renderi, getScreenWidth, getScreenHeight;
     private static Object spriteRenderer, core;
+    // The frame as one texture: filled here, uploaded on the render thread,
+    // drawn with one call (smooth filtering for a soft, TV-like scale-up).
+    // Three buffers in turn, so the one being uploaded is never the one filled.
+    private static Object frameTex;
+    private static Method renderTex, setData, queueOnRender;
+    private static java.nio.ByteBuffer[] frames;
+    private static int frameIdx, texHW, texHH;
+    private static boolean texFailed;
 
     /** Start the ride screen. Its words are passed in now, in the player's language. */
     static void begin(String lineId, String line, String lineMotto, String fromName, String destName, String stopName,
@@ -41,6 +49,12 @@ public final class RideScreen {
         }
         scene = new Scene();
         scene.liv = Scene.livery(lineId);
+        try {
+            scene.bus = Scene.loadBus(Game.modFile("media/MapToMapBus/ride/bus.txt").getParentFile(), lineId);
+            if (scene.bus == null) Log.info("ride screen: no bus sprites for " + lineId + "; drawing a plain bus");
+        } catch (Throwable t) {
+            Log.error("loading the ride screen's bus sprites", t);
+        }
         scene.sky = Scene.skyForHour(hour);
         lineName = nz(line); motto = nz(lineMotto); from = nz(fromName); dest = nz(destName); stop = nz(stopName);
         startHour = hour;
@@ -73,6 +87,11 @@ public final class RideScreen {
     public static void reset() {
         armed = false;
         scene = null;
+    }
+
+    /** The ride goes to another map: the road runs out of town, across country, into town. */
+    static void crossMap(boolean yes) {
+        if (scene != null) scene.crossMap = yes;
     }
 
     /** How far along the trip the screen shows: by time, never ahead of the mount. */
@@ -135,24 +154,78 @@ public final class RideScreen {
         long ns = System.nanoTime();
         double dt = Math.min(0.1, (ns - lastUpdateNs) / 1e9);
         lastUpdateNs = ns;
+        scene.journey = travel();
         scene.sky = Scene.skyForHour(startHour + tripHours * travel());   // the trip's hours, time-lapsed
         scene.update(dt);
         scene.render();
 
-        // Each 240x135 pixel becomes a block of screen pixels; runs of one colour are one rectangle.
+        if (!texFailed) {
+            try {
+                drawAsTexture(sw, sh, alpha);
+                hud(sw, sh, alpha);
+                return;
+            } catch (Throwable t) {
+                texFailed = true;
+                Log.error("ride screen texture; drawing it in rectangles instead", t);
+            }
+        }
+        // Fallback: runs of one colour as rectangles.
         int[] b = scene.buf;
-        for (int y = 0; y < Scene.H; y++) {
-            int py0 = y * sh / Scene.H, py1 = (y + 1) * sh / Scene.H;
-            int row = y * Scene.W, x = 0;
-            while (x < Scene.W) {
+        for (int y = 0; y < Scene.BH; y++) {
+            int py0 = y * sh / Scene.BH, py1 = (y + 1) * sh / Scene.BH;
+            int row = y * Scene.BW, x = 0;
+            while (x < Scene.BW) {
                 int c = b[row + x], run = x + 1;
-                while (run < Scene.W && b[row + run] == c) run++;
-                int px0 = x * sw / Scene.W, px1 = run * sw / Scene.W;
+                while (run < Scene.BW && b[row + run] == c) run++;
+                int px0 = x * sw / Scene.BW, px1 = run * sw / Scene.BW;
                 rect(px0, py0, px1 - px0, py1 - py0, c, alpha);
                 x = run;
             }
         }
         hud(sw, sh, alpha);
+    }
+
+    private static void drawAsTexture(int sw, int sh, float alpha) throws Exception {
+        if (frameTex == null) {
+            Class<?> texCls = Game.cls("zombie.core.textures.Texture");
+            // flags 0: smooth filtering both ways.
+            frameTex = texCls.getConstructor(int.class, int.class, int.class).newInstance(Scene.BW, Scene.BH, 0);
+            texHW = (Integer) texCls.getMethod("getWidthHW").invoke(frameTex);
+            texHH = (Integer) texCls.getMethod("getHeightHW").invoke(frameTex);
+            setData = texCls.getMethod("setData", java.nio.ByteBuffer.class);
+            renderTex = spriteRenderer.getClass().getMethod("render", texCls, float.class, float.class, float.class,
+                    float.class, float.class, float.class, float.class, float.class, Consumer.class);
+            queueOnRender = Game.cls("zombie.core.opengl.RenderThread").getMethod("queueInvokeOnRenderContext", Runnable.class);
+            frames = new java.nio.ByteBuffer[3];
+            for (int i = 0; i < 3; i++) {
+                frames[i] = java.nio.ByteBuffer.allocateDirect(texHW * texHH * 4).order(java.nio.ByteOrder.nativeOrder());
+            }
+            Log.info("ride screen: " + Scene.BW + "x" + Scene.BH + " frame in a " + texHW + "x" + texHH + " texture");
+        }
+        java.nio.ByteBuffer fb = frames[frameIdx];
+        frameIdx = (frameIdx + 1) % frames.length;
+        fb.clear();
+        int[] b = scene.buf;
+        for (int y = 0; y < Scene.BH; y++) {
+            fb.position(y * texHW * 4);
+            int row = y * Scene.BW;
+            for (int x = 0; x < Scene.BW; x++) {
+                int c = b[row + x];
+                fb.put((byte) (c >> 16)).put((byte) (c >> 8)).put((byte) c).put((byte) 255);
+            }
+        }
+        fb.position(0).limit(texHW * texHH * 4);
+        final Object tex = frameTex;
+        final java.nio.ByteBuffer upload = fb;
+        queueOnRender.invoke(null, (Runnable) () -> {
+            try {
+                upload.position(0).limit(texHW * texHH * 4);
+                setData.invoke(tex, upload);
+            } catch (Throwable t) {
+                texFailed = true;
+            }
+        });
+        renderTex.invoke(spriteRenderer, tex, 0f, 0f, (float) sw, (float) sh, 1f, 1f, 1f, alpha, null);
     }
 
     private static void hud(int sw, int sh, float a) {

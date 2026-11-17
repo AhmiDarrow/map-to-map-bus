@@ -52,5 +52,6 @@
     "IGUI_MapToMapBus_TT_News": "Bus news",
     "IGUI_MapToMapBus_AlreadyRiding": "You already have a ticket",
     "IGUI_MapToMapBus_TT_Daily": "every day",
-    "IGUI_MapToMapBus_TT_EveryDays": "every %1 days"
+    "IGUI_MapToMapBus_TT_EveryDays": "every %1 days",
+    "IGUI_VehicleNameM2M_Bus": "Bus"
 }
