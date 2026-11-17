@@ -198,8 +198,8 @@ def test_destinations_follow_loaded_maps():
           "KY stop has nowhere to go with same-map trips off")
     lua.execute("LOTS = List({ 'Testville', 'Muldraugh, KY' })")
     names = sorted(str(s.name) for s in e("MapToMapBus.destinations(sq, 'SlowHound')").values())
-    check(names == ["Brandenburg, KY", "Echo Creek, KY", "Muldraugh, KY", "Riverside, KY", "West Point, KY"],
-          "combined world: Slow Hound from Testville reaches the five KY Slow Hound towns")
+    check(names == ["Brandenburg, KY", "Echo Creek, KY", "Louisville, KY", "Muldraugh, KY", "Riverside, KY", "West Point, KY"],
+          "combined world: Slow Hound from Testville reaches the six KY Slow Hound towns")
     check(e("MapToMapBus.stopNear(51745, 47540).id") == "tv_depot", "standing at the depot finds its stop")
 
 
@@ -267,7 +267,7 @@ def test_ticket_office_other_world():
     lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Testville' }} }}")
     load_all(lua, req)
     lua.execute("MapToMapBusJava = { check = function() return '' end, addMaps = function() return '' end }")
-    lua.execute("setClock(9, 1, 10); SENT = {}; P = makePlayer(10618, 9795, 15)")
+    lua.execute("setClock(9, 1, 10); SENT = {}; P = makePlayer(10624, 9885, 15)")
     lua.execute("fire('OnClientCommand', 'MapToMapBus', 'ride', P, { from = 'ky_muldraugh', to = 'tv_depot', line = 'SlowHound' })")
     last = lua.eval("SENT[#SENT]")
     check(str(last.command) == "depart" and lua.eval("P.money()") == 5,

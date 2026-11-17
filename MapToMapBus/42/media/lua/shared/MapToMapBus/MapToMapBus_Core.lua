@@ -39,6 +39,10 @@ function M.addStop(def)
 	def.z = def.z or 0
 	def.name = def.name or def.id
 	def.lines = def.lines or { "SlowHound" }
+	-- booth = { x, y, f }: where the booth goes (its north-west square; f is
+	-- "S" for a booth facing south, "E" for east). Kept as boothAt, since
+	-- stop.booth is the booth actually standing.
+	if def.booth then def.boothAt, def.booth = def.booth, nil end
 	if not M.stops[def.id] then table.insert(M.stopOrder, def.id) end
 	M.stops[def.id] = def
 end

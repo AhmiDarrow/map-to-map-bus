@@ -17,7 +17,9 @@ With the defaults, each line calls once every 7 days, starting on day 1 plus its
 
 ## Riding
 
-Stand within the stop radius (12 tiles by default) and right-click: **Bus stop: <name>**.
+Every stop gets a **booth**: a ticket kiosk and shelter, built the first time a player comes near. A stop can name its booth's spot (all Kentucky and Springfield stops do, each checked against the map); otherwise the booth goes on the nearest open ground, off the road, with the bus bay on a street and against a curb if there is one. The stop moves to the booth's kerb. While a line's bus is in, that line's bus stands in the bay beside the booth and sounds its horn; it's gone when the window closes. Booth and bus are scenery: they can't be picked up, scrapped or knocked down.
+
+Right-click the booth or the bus: **Bus stop: <name>**. A stop with no room for a booth is served anywhere within its radius (12 tiles by default).
 
 - **While a line's bus is in:** the menu shows **Ride the <line> to <stop>** for each stop that line serves, on every installed map.
 - **Otherwise:** it shows the day and hour of the next bus.
@@ -42,6 +44,7 @@ MapToMapBus.addStop{
   x = 12345, y = 6789, z = 0,         -- riders land on open ground near here
   lines = { "SlowHound", "Trailwaze" },
   lat = 37.21, lon = -93.29,          -- optional: real place, for the trip's length
+  booth = { x = 12344, y = 6788, f = "S" },  -- optional: the booth's north-west square, facing S or E
 }
 ```
 
@@ -65,6 +68,9 @@ MapToMapBus.addStop{
 | `docs/ride-screen-preview.html` | Browser preview of the ride screen |
 | `tests/test_map_to_map_bus.py` | Mock-runtime Lua tests (needs `pip install lupa`) |
 | `tools/build_java.py` | Builds the jar. Refuses one whose hook code calls anything non-public |
+| `tools/make_tiles.py` | Draws the booth and parked-bus tiles and writes the tile pack (`docs/tiles-preview.png`) |
+| `tools/review_stops.py` | Reads a map's cells around each stop and finds booth spots off the road with the bay on the street; draws `docs/stops/<id>.png` (dev tool, needs KnoxMap's `knoxlots.exe`) |
+| `tests/test_booths.py` | Booth placement and the parked bus, against a mock world |
 | `tools/install.py` | Copies the mod into `~/Zomboid/mods/MapToMapBus` (`--dest` elsewhere, `--check` lists drift, `--prune` removes leftovers) |
 
 Ahmi Pixel, the ride screen's font, is by Ahmi Darrow under the SIL Open Font License 1.1 (`MapToMapBus/42/media/MapToMapBus/AhmiPixel/`).

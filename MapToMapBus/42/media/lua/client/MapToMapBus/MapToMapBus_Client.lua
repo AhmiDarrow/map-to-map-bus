@@ -1,5 +1,6 @@
 -- Map to Map Bus: bus stop menu, the ride itself, and arrival.
 require "MapToMapBus/MapToMapBus_Core"
+require "MapToMapBus/MapToMapBus_Booths"
 require "ISUI/ISUIElement"
 
 local M = MapToMapBus
@@ -242,11 +243,16 @@ local function fareText()
 	return count .. " x " .. name
 end
 
-local function fillMenu(playerNum, context)
+-- `stop` is the booth or bus the player right-clicked. A stop with no booth
+-- (no open ground near it) is still served anywhere within its radius.
+local function fillMenu(playerNum, context, stop)
 	if not M.enabled() or trip then return end
 	local player = getSpecificPlayer(playerNum)
 	if not player or player:getVehicle() then return end
-	local stop = M.stopNear(player:getX(), player:getY())
+	if not stop then
+		stop = M.stopNear(player:getX(), player:getY())
+		if stop and stop.booth then stop = nil end
+	end
 	if not stop then return end
 
 	local root = context:addOption(getText("IGUI_MapToMapBus_Stop", stop.name))
@@ -305,8 +311,42 @@ end
 
 Events.OnFillWorldObjectContextMenu.Add(function(playerNum, context, worldobjects, test)
 	if test then return end
-	fillMenu(playerNum, context)
+	local stop
+	for _, obj in ipairs(worldobjects) do
+		stop = M.objectStop(obj)
+		if stop then break end
+		-- The clicked square's other objects count too: a click on the kerb
+		-- in front of the booth, or on a bus window, lands on that square.
+		local sq = obj.getSquare and obj:getSquare()
+		if sq then
+			local objs = sq:getObjects()
+			for i = 0, objs:size() - 1 do
+				stop = M.objectStop(objs:get(i))
+				if stop then break end
+			end
+		end
+		if stop then break end
+	end
+	fillMenu(playerNum, context, stop)
 end)
+
+-- Booths and buses can't be knocked down: the sledgehammer and dismantle
+-- cursors pass them over. (No IsMoveAble or CanScrap on their tiles, so they
+-- can't be picked up or scrapped either.)
+local function guard()
+	if ISDestroyCursor and not ISDestroyCursor.mapToMapBusGuard then
+		local canDestroy = ISDestroyCursor.canDestroy
+		ISDestroyCursor.canDestroy = function(self, object)
+			if M.objectStop(object) or (object and object.getSprite and object:getSprite()
+					and (object:getSprite():getName() or ""):sub(1, #M.TILE_PREFIX) == M.TILE_PREFIX) then
+				return false
+			end
+			return canDestroy(self, object)
+		end
+		ISDestroyCursor.mapToMapBusGuard = true
+	end
+end
+Events.OnGameStart.Add(guard)
 
 -- "The bus is here" -------------------------------------------------------
 

@@ -1,0 +1,74 @@
+-- Map to Map Bus: where each stop's booth stands, shared by both sides.
+-- The booths and parked buses are tiles from MapToMapBus.pack, drawn by
+-- tools/make_tiles.py; MapToMapBus_Tiles.lua says which sprite goes where.
+-- Placement itself is server Lua (server/MapToMapBus/MapToMapBus_Sites.lua).
+require "MapToMapBus/MapToMapBus_Core"
+require "MapToMapBus/MapToMapBus_Tiles"
+
+local M = MapToMapBus
+
+-- The save's record: booths[stopId] = { x, y, z, f } (the booth's north-west
+-- square and its facing), buses[stopId] = { line, x, y, z, f }.
+function M.siteData()
+	local d = ModData.getOrCreate("MapToMapBus")
+	d.booths = d.booths or {}
+	d.buses = d.buses or {}
+	return d
+end
+
+-- A booth facing south has its kerb (where riders wait) on its front row;
+-- one facing east has it on its east column. The bus parks beyond the kerb.
+-- Offsets from the booth's north-west square.
+M.LAYOUT = {
+	S = { kerb = { 1, 1 }, bus = { -1, 2 }, busFacing = "E", site = { -1, 0, 3, 3 } },
+	E = { kerb = { 1, 1 }, bus = { 2, -1 }, busFacing = "N", site = { 0, -1, 3, 3 } },
+}
+
+-- Move a stop to its booth's kerb. The registered spot is kept in x0/y0, so a
+-- new search starts from where the map maker put the stop, not from the booth.
+function M.applyBooth(stop, b)
+	if not stop then return end
+	stop.x0, stop.y0 = stop.x0 or stop.x, stop.y0 or stop.y
+	if b then
+		local k = M.LAYOUT[b.f].kerb
+		stop.x, stop.y, stop.z, stop.booth = b.x + k[1], b.y + k[2], b.z, b
+	else
+		stop.x, stop.y, stop.booth = stop.x0, stop.y0, nil
+	end
+end
+
+function M.applyBooths()
+	if not ModData.exists("MapToMapBus") then return end
+	local booths = M.siteData().booths
+	for id, stop in pairs(M.stops) do
+		if booths[id] and booths[id] ~= stop.booth then M.applyBooth(stop, booths[id]) end
+	end
+end
+
+-- Automatic stops are made lazily; give them their booths as they appear.
+local ensure = M.ensureAutoStops
+function M.ensureAutoStops()
+	local before = #M.stopOrder
+	ensure()
+	if #M.stopOrder ~= before then M.applyBooths() end
+end
+
+Events.OnInitGlobalModData.Add(function() M.applyBooths() end)
+
+-- Is this world object part of a booth or a parked bus? Returns the stop.
+function M.objectStop(obj)
+	if not obj or not obj.getSprite then return nil end
+	local sprite = obj:getSprite()
+	local name = sprite and sprite:getName()
+	if not name or name:sub(1, #M.TILE_PREFIX) ~= M.TILE_PREFIX then return nil end
+	local md = obj:hasModData() and obj:getModData()
+	local id = md and md.MapToMapBus
+	return id and M.stops[id] or nil
+end
+
+-- The parked bus's tiles for a line (a line added by another mod borrows the
+-- Slow Hound's paint).
+function M.busTiles(lineId, facing)
+	local set = M.Tiles.bus[lineId] or M.Tiles.bus.SlowHound
+	return set[facing]
+end
