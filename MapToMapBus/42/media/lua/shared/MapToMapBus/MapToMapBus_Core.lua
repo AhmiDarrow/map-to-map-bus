@@ -27,9 +27,15 @@ M.stopOrder = M.stopOrder or {}
 
 -- id: also the sandbox option name (MapToMapBus.<id> on/off, <id>Offset day shift).
 -- offset: day shift used when the sandbox has no <id>Offset (lines added by other mods).
+-- kind: where the line goes.
+--   "express" runs hub to hub, between maps. Every hub is on it; no stop lists it.
+--   "local"   runs within one map, between the stops that list it.
+--   "link"    runs between maps, between the stops that list it (one or two a map).
+--   "any"     (lines added by other mods, by default) between maps, any stop that lists it.
 function M.addLine(def)
 	assert(def and def.id and def.name, "MapToMapBus.addLine needs id and name")
 	def.motto = def.motto or ""
+	def.kind = def.kind or "any"
 	if not M.lines[def.id] then table.insert(M.lineOrder, def.id) end
 	M.lines[def.id] = def
 end
@@ -38,6 +44,8 @@ function M.addStop(def)
 	assert(def and def.id and def.map and def.x and def.y, "MapToMapBus.addStop needs id, map, x, y")
 	def.z = def.z or 0
 	def.name = def.name or def.id
+	-- lines: the local and link lines that call here. hub = true: the map's hub,
+	-- where the express calls and every local line of the map should call too.
 	def.lines = def.lines or { "SlowHound" }
 	-- booth = { x, y, f }: where the booth goes (its north-west square; f is
 	-- "S" for a booth facing south, "E" for east). Kept as boothAt, since
@@ -47,10 +55,10 @@ function M.addStop(def)
 	M.stops[def.id] = def
 end
 
-M.addLine{ id = "SlowHound", offset = 0,    name = "Slow Hound",    color = { 0.55, 0.65, 0.85 }, motto = "Leave the driving to someone else." }
-M.addLine{ id = "DoxsonSprint", offset = 2, name = "Doxson Sprint", color = { 0.90, 0.55, 0.20 }, motto = "Nonstop, mostly." }
-M.addLine{ id = "Megabust", offset = 4,     name = "Megabust",      color = { 0.95, 0.80, 0.15 }, motto = "Fares from one dollar. Seats from none." }
-M.addLine{ id = "Trailwaze", offset = 6,    name = "Trailwaze",     color = { 0.35, 0.75, 0.45 }, motto = "The long way, every way." }
+M.addLine{ id = "SlowHound", kind = "local", offset = 0,    name = "Slow Hound",    color = { 0.55, 0.65, 0.85 }, motto = "Leave the driving to someone else." }
+M.addLine{ id = "DoxsonSprint", kind = "express", offset = 2, name = "Doxson Sprint", color = { 0.90, 0.55, 0.20 }, motto = "Nonstop, mostly." }
+M.addLine{ id = "Megabust", kind = "link", offset = 4,     name = "Megabust",      color = { 0.95, 0.80, 0.15 }, motto = "Fares from one dollar. Seats from none." }
+M.addLine{ id = "Trailwaze", kind = "local", offset = 6,    name = "Trailwaze",     color = { 0.35, 0.75, 0.45 }, motto = "The long way, every way." }
 
 -- Sandbox ------------------------------------------------------------------
 
@@ -81,8 +89,12 @@ function M.lineEnabled(lineId)
 	return M.lines[lineId] ~= nil and sv(lineId, true) ~= false
 end
 
-function M.fare()
-	return tostring(sv("FareItem", "Base.Money")), tonumber(sv("FareCount", 10)) or 0
+-- The fare for a line: its own <id>Fare option, else FareCount (lines added by
+-- other mods). Returns item type, count.
+function M.fare(lineId)
+	local count = lineId and sv(lineId .. "Fare", nil)
+	if count == nil then count = sv("FareCount", 10) end
+	return tostring(sv("FareItem", "Base.Money")), math.max(0, tonumber(count) or 0)
 end
 
 -- Clock --------------------------------------------------------------------
@@ -299,26 +311,47 @@ local function regionsOf(dir)
 end
 M.regionsOf = regionsOf
 
+-- A map's automatic stops get routes the way registered ones do: the town
+-- with the most spawn points is the hub (the express calls there, both local
+-- lines too); the other towns take the two local lines in turn; the biggest of
+-- them is the cheap link to other maps (the hub, if it is the only town).
 local function addAutoStops(dir)
-	local n = 0
+	local towns = {}
 	for _, r in ipairs(regionsOf(dir)) do
-		local p = centralPoint(spawnPointsOf(r.file))
-		if p then
-			M.addStop{ id = "auto:" .. dir .. ":" .. r.name, name = r.name, map = dir,
-				x = p.x, y = p.y, lines = { unpack(M.lineOrder) }, auto = true }
-			n = n + 1
-		end
+		local pts = spawnPointsOf(r.file)
+		local p = centralPoint(pts)
+		if p then table.insert(towns, { r = r, p = p, n = #pts }) end
 	end
-	if n == 0 then
+	if #towns == 0 then
 		local ok, info = pcall(getMapInfo, dir)
 		local x, y = ok and info and tonumber(info.zoomX), ok and info and tonumber(info.zoomY)
 		if x and y and (x ~= 0 or y ~= 0) then
-			M.addStop{ id = "auto:" .. dir, name = (info.title or dir), map = dir,
-				x = math.floor(x), y = math.floor(y), lines = { unpack(M.lineOrder) }, auto = true }
-			n = 1
+			M.addStop{ id = "auto:" .. dir, name = (info.title or dir), map = dir, x = math.floor(x), y = math.floor(y),
+				lines = { "SlowHound", "Trailwaze", "Megabust" }, hub = true, auto = true }
+			return 1
 		end
+		return 0
 	end
-	return n
+	local hub, link = 1, nil
+	for i, t in ipairs(towns) do if t.n > towns[hub].n then hub = i end end
+	for i, t in ipairs(towns) do
+		if i ~= hub and (not link or t.n > towns[link].n) then link = i end
+	end
+	link = link or hub
+	local turn = 0
+	for i, t in ipairs(towns) do
+		local lines
+		if i == hub then
+			lines = { "SlowHound", "Trailwaze" }
+		else
+			turn = turn + 1
+			lines = { turn % 2 == 1 and "SlowHound" or "Trailwaze" }
+		end
+		if i == link then table.insert(lines, "Megabust") end
+		M.addStop{ id = "auto:" .. dir .. ":" .. t.r.name, name = t.r.name, map = dir, x = t.p.x, y = t.p.y,
+			lines = lines, hub = i == hub or nil, auto = true }
+	end
+	return #towns
 end
 
 local autoDone = false
@@ -339,20 +372,40 @@ function M.ensureAutoStops()
 end
 
 local function hasLine(stop, lineId)
+	local line = M.lines[lineId]
+	if line and line.kind == "express" then return stop.hub == true end
 	for _, l in ipairs(stop.lines) do if l == lineId then return true end end
 	return false
 end
 M.hasLine = hasLine
 
+-- Every line that calls at a stop, in line order (a hub gets the express too).
+function M.linesAt(stop)
+	local out = {}
+	for _, id in ipairs(M.lineOrder) do
+		if hasLine(stop, id) then table.insert(out, id) end
+	end
+	return out
+end
+
+-- Does `lineId` run from `from` to `to`? (Ignores the timetable and the world.)
+local function routes(from, to, lineId)
+	local line = M.lines[lineId]
+	if not line or from == to or not hasLine(from, lineId) or not hasLine(to, lineId) then return false end
+	if line.kind == "local" then
+		return from.map == to.map and sv("LocalLines", true) ~= false
+	end
+	return from.map ~= to.map
+end
+M.routes = routes
+
 -- Stops on this line you can ride to from `from`, in this world or another.
 function M.destinations(from, lineId)
 	M.ensureAutoStops()
 	local out, maps = {}, M.loadedMaps()
-	local sameMap = sv("SameMapTrips", false)
 	for _, id in ipairs(M.stopOrder) do
 		local s = M.stops[id]
-		if s ~= from and hasLine(s, lineId) and M.reach(s, maps)
-			and (sameMap or s.map ~= from.map) then
+		if routes(from, s, lineId) and M.reach(s, maps) then
 			table.insert(out, s)
 		end
 	end
@@ -379,11 +432,10 @@ end
 function M.canRide(from, to, lineId)
 	if not M.enabled() then return false, "IGUI_MapToMapBus_Off" end
 	if not from or not to or not M.lines[lineId] then return false, "IGUI_MapToMapBus_NoRoute" end
-	if not hasLine(from, lineId) or not hasLine(to, lineId) then return false, "IGUI_MapToMapBus_NoRoute" end
+	if not routes(from, to, lineId) then return false, "IGUI_MapToMapBus_NoRoute" end
 	if not M.lineEnabled(lineId) then return false, "IGUI_MapToMapBus_Off" end
 	if not M.stopLoaded(from) then return false, "IGUI_MapToMapBus_NoRoute" end
 	if not M.reach(to) then return false, "IGUI_MapToMapBus_NotInWorld" end
-	if to.map == from.map and not sv("SameMapTrips", false) then return false, "IGUI_MapToMapBus_NoRoute" end
 	if not M.isBoarding(lineId) then return false, "IGUI_MapToMapBus_NotHere" end
 	return true
 end
@@ -414,11 +466,11 @@ function M.tripHours(from, to)
 	local km = from and to and M.distanceKm(from, to)
 	if not km then return math.max(0, tonumber(sv("TravelHours", 6)) or 6) end
 	local speed = math.max(10, tonumber(sv("BusSpeed", 70)) or 70)
-	return km / speed + 0.5
+	return km / speed + math.max(0, tonumber(sv("StopHours", 0.5)) or 0.5)
 end
 
-function M.countFare(player)
-	local item, count = M.fare()
+function M.countFare(player, lineId)
+	local item, count = M.fare(lineId)
 	if count <= 0 then return true, 0 end
 	local have = player:getInventory():getCountTypeRecurse(item)
 	return have >= count, have

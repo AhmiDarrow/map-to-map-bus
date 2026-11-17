@@ -13,7 +13,11 @@ if isClient() then return end
 require "MapToMapBus/MapToMapBus_Booths"
 
 local M = MapToMapBus
-local SEARCHES = { 24, 40 }   -- tiles around the stop's own spot: near first, then wider
+-- Tiles around the stop's own spot: near first, then out to the sandbox Booth search.
+local function searches()
+	local far = math.max(8, tonumber(M.option("BoothSearchTiles", 40)) or 40)
+	return far > 24 and { 24, far } or { far }
+end
 local NEAR = 70        -- a player this close loads the stop's ground
 
 local function isOurs(obj)
@@ -234,7 +238,7 @@ local function buildBooth(stop)
 		if not site then stop.boothAtFailed = true end
 	end
 	if not site then
-		for _, r in ipairs(SEARCHES) do
+		for _, r in ipairs(searches()) do
 			site, why = findSite(stop, r)
 			if site or why == "wait" then break end
 		end
@@ -253,15 +257,17 @@ end
 
 -- Which line's bus should stand at this stop now, if any.
 local function busDue(stop)
-	for _, lineId in ipairs(stop.lines) do
+	for _, lineId in ipairs(M.linesAt(stop)) do
 		if M.lineEnabled(lineId) and M.isBoarding(lineId) and #M.destinations(stop, lineId) > 0 then return lineId end
 	end
 end
 
 local function horn(sq)
+	if M.option("BusHorn", true) == false then return end
 	pcall(function() getSoundManager():PlayWorldSound("VehicleHornVan", sq, 0, 40, 1.0, false) end)
-	-- A horn carries: the dead hear it too.
-	pcall(function() addSound(nil, sq:getX(), sq:getY(), sq:getZ(), 30, 30) end)
+	-- A horn carries: the dead hear it too (sandbox Horn draws zombies, in tiles).
+	local r = tonumber(M.option("HornZombieRadius", 30)) or 30
+	if r > 0 then pcall(function() addSound(nil, sq:getX(), sq:getY(), sq:getZ(), r, r) end) end
 end
 
 local function updateBus(stop)
@@ -269,7 +275,7 @@ local function updateBus(stop)
 	local L = M.LAYOUT[b.f]
 	local data = M.siteData()
 	local parked = data.buses[stop.id]
-	local due = busDue(stop)
+	local due = M.option("ParkedBus", true) ~= false and busDue(stop) or nil
 	if parked and parked.line == due then return end
 	local cell = getCell()
 	local bx, by = b.x + L.bus[1], b.y + L.bus[2]
@@ -313,7 +319,7 @@ local function update()
 	for _, id in ipairs(M.stopOrder) do
 		local stop = M.stops[id]
 		if M.stopLoaded(stop, maps) and nearPlayer(stop) then
-			if not stop.booth and not stop.noBooth then
+			if not stop.booth and not stop.noBooth and M.option("Booths", true) ~= false then
 				local ok, err = pcall(buildBooth, stop)
 				if not ok then stop.noBooth = true; print("MapToMapBus: booth for " .. id .. " failed: " .. tostring(err)) end
 			end

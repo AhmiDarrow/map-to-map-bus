@@ -16,9 +16,10 @@ LUA = ROOT / "MapToMapBus" / "42" / "media" / "lua"
 
 # A made-up map that registers its own stops the way a map mod would.
 TESTVILLE = r"""
-local ALL = { "SlowHound", "DoxsonSprint", "Megabust", "Trailwaze" }
-MapToMapBus.addStop{ id = "tv_depot", name = "Testville Depot", map = "Testville", x = 51740, y = 47543, lines = ALL }
-MapToMapBus.addStop{ id = "tv_north", name = "Testville North", map = "Testville", x = 51740, y = 40000, lines = { "DoxsonSprint" } }
+-- Testville: the depot is the hub and Megabust's link town; North is on the Slow Hound.
+MapToMapBus.addStop{ id = "tv_depot", name = "Testville Depot", map = "Testville", x = 51740, y = 47543,
+    lines = { "SlowHound", "Trailwaze", "Megabust" }, hub = true }
+MapToMapBus.addStop{ id = "tv_north", name = "Testville North", map = "Testville", x = 51740, y = 40000, lines = { "SlowHound" } }
 """
 
 PRELUDE = r"""
@@ -194,12 +195,25 @@ def test_destinations_follow_loaded_maps():
     lua.execute("sq = MapToMapBus.stops['tv_depot']; mul = MapToMapBus.stops['ky_muldraugh']")
     # Kentucky-only world: Springfield stops are not there at all.
     check(e("MapToMapBus.stopNear(51740, 47543)") is None, "Testville stop hidden in a Kentucky world")
-    check(len(list(e("MapToMapBus.destinations(mul, 'SlowHound')").values())) == 0,
-          "KY stop has nowhere to go with same-map trips off")
+    names = sorted(str(s.name) for s in e("MapToMapBus.destinations(mul, 'SlowHound')").values())
+    check(names == ["Louisville, KY", "March Ridge, KY", "Rosewood, KY", "Valley Station, KY", "West Point, KY"],
+          "Slow Hound from Muldraugh: the eastern Kentucky towns and the hub, nowhere else")
+    check(len(list(e("MapToMapBus.destinations(mul, 'Megabust')").values())) == 0,
+          "Megabust has nowhere to go while Kentucky is the only map")
+    check(len(list(e("MapToMapBus.destinations(mul, 'DoxsonSprint')").values())) == 0,
+          "the express doesn't call at Muldraugh (not a hub)")
+    lua.execute("SandboxVars.MapToMapBus.LocalLines = false")
+    check(len(list(e("MapToMapBus.destinations(mul, 'SlowHound')").values())) == 0, "with local lines off, no rides within Kentucky")
+    lua.execute("SandboxVars.MapToMapBus.LocalLines = nil")
     lua.execute("LOTS = List({ 'Testville', 'Muldraugh, KY' })")
-    names = sorted(str(s.name) for s in e("MapToMapBus.destinations(sq, 'SlowHound')").values())
-    check(names == ["Brandenburg, KY", "Echo Creek, KY", "Louisville, KY", "Muldraugh, KY", "Riverside, KY", "West Point, KY"],
-          "combined world: Slow Hound from Testville reaches the six KY Slow Hound towns")
+    names = [str(s.name) for s in e("MapToMapBus.destinations(sq, 'DoxsonSprint')").values()]
+    check(names == ["Louisville, KY"], "the express runs hub to hub: Testville Depot to Louisville only")
+    names = [str(s.name) for s in e("MapToMapBus.destinations(sq, 'Megabust')").values()]
+    check(names == ["Muldraugh, KY"], "Megabust links Testville's depot to Muldraugh only")
+    names = [str(s.name) for s in e("MapToMapBus.destinations(sq, 'SlowHound')").values()]
+    check(names == ["Testville North"], "the Slow Hound stays on its own map")
+    lines = [str(x) for x in e("MapToMapBus.linesAt(MapToMapBus.stops['ky_louisville'])").values()]
+    check(lines == ["SlowHound", "DoxsonSprint", "Trailwaze"], "Louisville, the hub: both locals and the express")
     check(e("MapToMapBus.stopNear(51745, 47540).id") == "tv_depot", "standing at the depot finds its stop")
 
 
@@ -220,13 +234,13 @@ def test_ticket_office():
     e = lua.eval
     lua.execute("LOTS = List({ 'Testville', 'Muldraugh, KY' })")
 
-    def ride(x, y, money, frm="tv_depot", to="ky_muldraugh", line="SlowHound"):
+    def ride(x, y, money, frm="tv_depot", to="ky_muldraugh", line="Megabust"):
         lua.execute(f"SENT = {{}}; P = makePlayer({x}, {y}, {money})")
         lua.execute(f"fire('OnClientCommand', 'MapToMapBus', 'ride', P, {{ from = '{frm}', to = '{to}', line = '{line}' }})")
         last = e("SENT[#SENT]")
         return str(last.command), (str(last.args.reason) if last.args.reason else None), e("P.money()")
 
-    lua.execute("setClock(9, 1, 10)")
+    lua.execute("setClock(9, 5, 10)")   # Megabust: first day 1, shifted four
     cmd, _, left = ride(51740, 47543, 15)
     check(cmd == "depart" and left == 5, "on time with 15 money: departs, fare of 10 taken")
     cmd, why, left = ride(51740, 47543, 4)
@@ -234,10 +248,10 @@ def test_ticket_office():
     cmd, why, _ = ride(51000, 47000, 15)
     check(cmd == "denied" and why == "IGUI_MapToMapBus_TooFar", "away from the stop: denied")
     cmd, why, _ = ride(51740, 47543, 15, to="ky_rosewood")
-    check(cmd == "denied" and why == "IGUI_MapToMapBus_NoRoute", "Slow Hound doesn't serve Rosewood")
-    cmd, why, _ = ride(51740, 47543, 15, to="tv_north", line="DoxsonSprint")
-    check(cmd == "denied", "same-map ride refused while SameMapTrips is off")
-    lua.execute("setClock(9, 2, 10)")
+    check(cmd == "denied" and why == "IGUI_MapToMapBus_NoRoute", "Megabust doesn't serve Rosewood")
+    cmd, why, _ = ride(51740, 47543, 15, to="tv_north", line="Megabust")
+    check(cmd == "denied" and why == "IGUI_MapToMapBus_NoRoute", "Megabust doesn't run within a map")
+    lua.execute("setClock(9, 6, 10)")
     cmd, why, _ = ride(51740, 47543, 15)
     check(cmd == "denied" and why == "IGUI_MapToMapBus_NotHere", "no bus on day 2")
 
@@ -254,8 +268,8 @@ def test_other_worlds_need_java():
     check(e("MapToMapBus.reach(tv)") is None, "without the Java side another world is out of reach")
     lua.execute("MapToMapBusJava = { check = function() return '' end, addMaps = function() return '' end }")
     check(e("MapToMapBus.reach(tv)") == "addable", "with the Java side another world is addable")
-    names = sorted(str(s.name) for s in e("MapToMapBus.destinations(mul, 'SlowHound')").values())
-    check("Testville Depot" in names, "Slow Hound from Muldraugh offers Testville, a map not in the save")
+    names = sorted(str(s.name) for s in e("MapToMapBus.destinations(mul, 'Megabust')").values())
+    check("Testville Depot" in names, "Megabust from Muldraugh offers Testville, a map not in the save")
     dirs = list(e("MapToMapBus.worldDirs('Testville')").values())
     check([str(d) for d in dirs] == ["Testville"], "the destination's world group is what gets mounted")
     lua.execute("isClient = function() return true end")
@@ -267,8 +281,8 @@ def test_ticket_office_other_world():
     lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Testville' }} }}")
     load_all(lua, req)
     lua.execute("MapToMapBusJava = { check = function() return '' end, addMaps = function() return '' end }")
-    lua.execute("setClock(9, 1, 10); SENT = {}; P = makePlayer(10624, 9885, 15)")
-    lua.execute("fire('OnClientCommand', 'MapToMapBus', 'ride', P, { from = 'ky_muldraugh', to = 'tv_depot', line = 'SlowHound' })")
+    lua.execute("setClock(9, 5, 10); SENT = {}; P = makePlayer(10624, 9885, 15)")
+    lua.execute("fire('OnClientCommand', 'MapToMapBus', 'ride', P, { from = 'ky_muldraugh', to = 'tv_depot', line = 'Megabust' })")
     last = lua.eval("SENT[#SENT]")
     check(str(last.command) == "depart" and lua.eval("P.money()") == 5,
           "ride to a world not in the save departs and takes the fare")
@@ -391,8 +405,8 @@ def test_sweep_fixes():
     lua.execute("SandboxVars.MapToMapBus.SlowHound = false")
     ok, why = e("MapToMapBus.canRide(MapToMapBus.stops['ky_muldraugh'], MapToMapBus.stops['ky_westpoint'], 'SlowHound')")
     check(not ok and str(why) == "IGUI_MapToMapBus_Off", "a switched-off line says so, not 'the bus has gone'")
-    lua.execute("SandboxVars.MapToMapBus.SlowHound = true; SandboxVars.MapToMapBus.SameMapTrips = true")
-    ok, why = e("MapToMapBus.canRide(MapToMapBus.stops['tv_depot'], MapToMapBus.stops['ky_muldraugh'], 'SlowHound')")
+    lua.execute("SandboxVars.MapToMapBus.SlowHound = true")
+    ok, why = e("MapToMapBus.canRide(MapToMapBus.stops['tv_depot'], MapToMapBus.stops['ky_muldraugh'], 'Megabust')")
     check(not ok and str(why) == "IGUI_MapToMapBus_NoRoute", "no departing from a stop on a map that isn't loaded")
     check(e("MapToMapBus.civilDays(1993, 3, 1) - MapToMapBus.civilDays(1993, 2, 28)") == 1, "calendar days across February")
     check(e("MapToMapBus.civilDays(1996, 3, 1) - MapToMapBus.civilDays(1996, 2, 28)") == 2, "and across a leap day")
@@ -445,6 +459,64 @@ def test_zone_import_live_and_globals():
           "live mount: mannequins, water and basements too; still no biome zones")
     check(str(lua.eval("objects")) == "theirs" and str(lua.eval("regions")) == "also theirs",
           "the objects and regions globals are put back")
+
+
+
+def test_auto_stop_routes():
+    lua, req = runtime()
+    lua.execute("""GROUPS = { { 'Muldraugh, KY' }, { 'Bigmap' } }
+        MAPINFO['Bigmap'] = { title = 'Bigmap' }
+        FILES['media/maps/Bigmap/spawnregions.lua'] = [[ function SpawnRegions() return {
+            { name = 'Smallton', file = 'media/maps/Bigmap/a.lua' },
+            { name = 'Big City', file = 'media/maps/Bigmap/b.lua' },
+            { name = 'Midburg', file = 'media/maps/Bigmap/c.lua' },
+            { name = 'Hamlet', file = 'media/maps/Bigmap/d.lua' } } end ]]
+        local function pts(n, x)
+            local t = {}
+            for i = 1, n do t[i] = string.format('{ posX = %d, posY = 1000, posZ = 0 }', x + i) end
+            return 'function SpawnPoints() return { unemployed = { ' .. table.concat(t, ', ') .. ' } } end'
+        end
+        FILES['media/maps/Bigmap/a.lua'] = pts(2, 1000)
+        FILES['media/maps/Bigmap/b.lua'] = pts(9, 5000)
+        FILES['media/maps/Bigmap/c.lua'] = pts(5, 9000)
+        FILES['media/maps/Bigmap/d.lua'] = pts(1, 13000)""")
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("MapToMapBus.ensureAutoStops()")
+    st = lambda n: f"MapToMapBus.stops['auto:Bigmap:{n}']"
+    check(e(st("Big City") + ".hub") is True, "the town with the most spawn points is the hub")
+    check(e(st("Smallton") + ".hub") is None, "the others aren't")
+    lines = {n: sorted(str(x) for x in e(f"MapToMapBus.linesAt({st(n)})").values())
+             for n in ("Big City", "Smallton", "Midburg", "Hamlet")}
+    check(lines["Big City"] == ["DoxsonSprint", "SlowHound", "Trailwaze"], "the hub: both local lines and the express")
+    check(lines["Midburg"] == ["Megabust", "Trailwaze"], "the biggest other town is the Megabust link (and on a local line)")
+    check(lines["Smallton"] == ["SlowHound"] and lines["Hamlet"] == ["SlowHound"],
+          "the rest take the local lines in turn")
+    check(sum(1 for v in lines.values() if "Megabust" in v) == 1, "one Megabust link town per map")
+
+
+def test_options():
+    import json
+    import re
+    lua, req = runtime()
+    load_all(lua, req, "{ MegabustFare = 3, DoxsonSprintFare = 25, FareCount = 7, StopHours = 2 }")
+    e = lua.eval
+    check(e("select(2, MapToMapBus.fare('Megabust'))") == 3 and e("select(2, MapToMapBus.fare('DoxsonSprint'))") == 25,
+          "each line has its own fare")
+    lua.execute("MapToMapBus.addLine{ id = 'ModLine', name = 'Mod Line' }")
+    check(e("select(2, MapToMapBus.fare('ModLine'))") == 7, "a mod's line falls back to FareCount")
+    km = e("MapToMapBus.distanceKm(MapToMapBus.stops['ky_muldraugh'], MapToMapBus.stops['ky_louisville'])")
+    hours = e("MapToMapBus.tripHours(MapToMapBus.stops['ky_muldraugh'], MapToMapBus.stops['ky_louisville'])")
+    check(abs(hours - (km / 70 + 2)) < 1e-9, "time at stops (StopHours) is added to the driving time")
+    sb = (ROOT / "MapToMapBus" / "42" / "media" / "sandbox-options.txt").read_text(encoding="utf-8")
+    tr = json.loads((LUA / "shared" / "Translate" / "EN" / "Sandbox.json").read_text(encoding="utf-8"))
+    names = re.findall(r"option MapToMapBus[.](\w+)", sb)
+    missing = [n for n in names if f"Sandbox_MapToMapBus_{n}" not in tr]
+    check(not missing, f"every sandbox option has an English name {missing}")
+    src = "".join(f.read_text(encoding="utf-8") for f in LUA.rglob("*.lua"))
+    used = set(re.findall(r'(?:option|sv)[(]"(\w+)"', src))
+    unknown = sorted(u for u in used if u not in names)
+    check(not unknown, f"every option the Lua reads is a sandbox option {unknown}")
 
 
 if __name__ == "__main__":

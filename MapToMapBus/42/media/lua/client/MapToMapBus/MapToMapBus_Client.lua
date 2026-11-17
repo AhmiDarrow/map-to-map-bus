@@ -38,7 +38,10 @@ local onTick
 -- Hours of sitting on a bus, applied to the rider on arrival.
 local PER_HOUR = { HUNGER = 0.015, THIRST = 0.025, FATIGUE = 0.02, BOREDOM = 1.5 }
 
+-- Scaled by the sandbox Ride toll (percent; 0 turns it off).
 local function rideCost(player, hours)
+	local toll = (tonumber(M.option("RideToll", 100)) or 100) / 100
+	hours = hours * toll
 	if hours <= 0 or not CharacterStat then return end
 	local stats = player:getStats()
 	for key, rate in pairs(PER_HOUR) do
@@ -96,8 +99,8 @@ local function protect(p, on)
 	pcall(function() p:setGodMod(on or trip.wasGod) end)
 end
 
-local function refund(p)
-	local itemType, count = M.fare()
+local function refund(p, lineId)
+	local itemType, count = M.fare(lineId)
 	if count > 0 then pcall(function() p:getInventory():AddItems(itemType, count) end) end
 end
 
@@ -107,18 +110,37 @@ local function stopTrip(p)
 	Events.OnTick.Remove(onTick)
 end
 
+local function nowMs()
+	local ok, ms = pcall(getTimestampMs)
+	return ok and ms or nil
+end
+
+-- After a ride the rider stays unseen and unhurt a little longer (sandbox
+-- Arrival grace), to get their bearings before the dead notice them.
+local function startGrace(p)
+	local secs = tonumber(M.option("ArrivalGraceSeconds", 10)) or 10
+	local now = nowMs()
+	if secs <= 0 or not now then return stopTrip(p) end
+	trip.phase, trip.t, trip.graceEnd = "grace", 0, now + secs * 1000
+	HaloTextHelper.addGoodText(p, getText("IGUI_MapToMapBus_Grace", secs))
+end
+
 -- The ride is over. While the Java screen is still up (it stays for the ride's
 -- minimum length, or fades at once after a failure), the rider stays a ghost:
--- the "landed" phase waits for the screen to go.
+-- the "landed" phase waits for the screen to go, then a safe arrival gets its
+-- grace before the rider is back to normal.
 local function finish(p, ok, reason)
 	if trip.overlay then trip.overlay.target = 0 end
 	if trip.java then MapToMapBusJava.arrived(not ok) end
+	trip.ok = ok
 	if not ok then
-		refund(p)
+		refund(p, trip.line and trip.line.id)
 		HaloTextHelper.addBadText(p, getText(reason or "IGUI_MapToMapBus_AddFailed"))
 	end
 	if trip.java and MapToMapBusJava.screenUp() then
 		trip.phase, trip.t = "landed", 0
+	elseif ok then
+		startGrace(p)
 	else
 		stopTrip(p)
 	end
@@ -128,7 +150,15 @@ local function tick()
 	local p = trip.player
 	trip.t = trip.t + 1
 	if trip.phase == "landed" then
-		if not MapToMapBusJava.screenUp() or trip.t > 60 * 60 * 6 then stopTrip(p) end
+		if not MapToMapBusJava.screenUp() or trip.t > 60 * 60 * 6 then
+			if trip.ok then startGrace(p) else stopTrip(p) end
+		end
+	elseif trip.phase == "grace" then
+		local now = nowMs()
+		if not now or now >= trip.graceEnd or trip.t > 60 * 120 then
+			HaloTextHelper.addBadText(p, getText("IGUI_MapToMapBus_GraceOver"))
+			stopTrip(p)
+		end
 	elseif trip.phase == "board" then
 		-- The Java screen fades itself in over 0.6 s; the Lua overlay reports its own alpha.
 		local covered = (trip.overlay and trip.overlay.alpha >= 1) or (not trip.overlay and trip.t >= 40)
@@ -151,7 +181,7 @@ local function tick()
 		if sq or trip.t > 600 then
 			if sq then p:teleportTo(sq:getX() + 0.5, sq:getY() + 0.5, sq:getZ()) end
 			rideCost(p, trip.hours)
-			if trip.java then MapToMapBusJava.advanceClock(trip.hours) end
+			if trip.java and M.option("AdvanceClock", true) ~= false then MapToMapBusJava.advanceClock(trip.hours) end
 			HaloTextHelper.addGoodText(p, getText("IGUI_MapToMapBus_Arrived", trip.stop.name))
 			finish(p, true)
 		end
@@ -178,12 +208,12 @@ end
 local function depart(player, stop, line, from)
 	if trip then
 		-- Already riding: this second ticket was paid for, so give it back.
-		return refund(player)
+		return refund(player, line.id)
 	end
 	local java = MapToMapBusJava ~= nil
 	local loaded = M.stopLoaded(stop)
 	if not loaded and not java then
-		refund(player)
+		refund(player, line.id)
 		return HaloTextHelper.addBadText(player, getText("IGUI_MapToMapBus_NeedJava"))
 	end
 	trip = { player = player, stop = stop, line = line, phase = "board", t = 0, java = java, mount = not loaded,
@@ -234,8 +264,35 @@ local function onRide(player, from, to, lineId)
 	sendClientCommand(player, M.MOD_ID, "ride", { from = from.id, to = to.id, line = lineId, playerNum = player:getPlayerNum() })
 end
 
-local function fareText()
-	local itemType, count = M.fare()
+-- What a ride is, for its tooltip: the line's motto and route, the fare, the
+-- distance and time on the road, and when it gets in.
+local function rideDetails(from, to, line, fare)
+	local out = { line.motto ~= "" and line.motto or nil, getText("IGUI_MapToMapBus_Route_" .. (line.kind or "any")),
+		getText("IGUI_MapToMapBus_Fare", fare) }
+	local hours = M.tripHours(from, to)
+	local km = M.distanceKm(from, to)
+	table.insert(out, km and getText("IGUI_MapToMapBus_Trip", string.format("%.0f", km), string.format("%.1f", hours))
+		or getText("IGUI_MapToMapBus_TripHours", string.format("%.1f", hours)))
+	if M.option("AdvanceClock", true) == false then
+		table.insert(out, getText("IGUI_MapToMapBus_NoClock"))
+	else
+		local at = M.hour() + hours
+		local days = math.floor(at / 24)
+		local h = at % 24
+		local when = string.format("%02d:%02d", math.floor(h), math.floor((h % 1) * 60))
+		if days == 1 then when = when .. getText("IGUI_MapToMapBus_NextDay")
+		elseif days > 1 then when = when .. getText("IGUI_MapToMapBus_LaterDay", days) end
+		table.insert(out, getText("IGUI_MapToMapBus_ArrivesAt", when))
+	end
+	local grace = tonumber(M.option("ArrivalGraceSeconds", 10)) or 10
+	if grace > 0 then table.insert(out, getText("IGUI_MapToMapBus_GraceNote", grace)) end
+	local parts = {}
+	for _, s in ipairs(out) do if s then table.insert(parts, s) end end
+	return table.concat(parts, " <LINE> ")
+end
+
+local function fareText(lineId)
+	local itemType, count = M.fare(lineId)
 	if count <= 0 then return getText("IGUI_MapToMapBus_Free") end
 	local name = itemType
 	local script = getScriptManager():FindItem(itemType)
@@ -258,14 +315,14 @@ local function fillMenu(playerNum, context, stop)
 	local root = context:addOption(getText("IGUI_MapToMapBus_Stop", stop.name))
 	local sub = ISContextMenu:getNew(context)
 	context:addSubMenu(root, sub)
-	local paid = M.countFare(player)
-	local fare = fareText()
 	local any = false
 
-	for _, lineId in ipairs(stop.lines) do
+	for _, lineId in ipairs(M.linesAt(stop)) do
 		local line = M.lines[lineId]
 		if line and M.lineEnabled(lineId) then
 			any = true
+			local paid = M.countFare(player, lineId)
+			local fare = fareText(lineId)
 			local dests = M.destinations(stop, lineId)
 			if #dests == 0 then
 				local o = sub:addOption(getText("IGUI_MapToMapBus_NoDest", line.name))
@@ -275,7 +332,7 @@ local function fillMenu(playerNum, context, stop)
 				for _, dest in ipairs(dests) do
 					local o = sub:addOption(getText("IGUI_MapToMapBus_Ride", line.name, dest.name), player, onRide, stop, dest, lineId)
 					local tip = ISWorldObjectContextMenu.addToolTip()
-					tip.description = line.motto .. " <LINE> " .. getText("IGUI_MapToMapBus_Fare", fare)
+					tip.description = rideDetails(stop, dest, line, fare)
 					local blocked
 					if not M.stopLoaded(dest, maps) then
 						-- Another world: say so, and ask the Java side before the fare is taken.
@@ -353,12 +410,12 @@ Events.OnGameStart.Add(guard)
 local announced = {}
 
 Events.EveryOneMinute.Add(function()
-	if not M.enabled() then return end
+	if not M.enabled() or M.option("Announce", true) == false then return end
 	local player = getPlayer()
 	if not player or trip then return end
 	local stop = M.stopNear(player:getX(), player:getY())
 	if not stop then return end
-	for _, lineId in ipairs(stop.lines) do
+	for _, lineId in ipairs(M.linesAt(stop)) do
 		-- One announcement per boarding window, even when it runs past midnight.
 		local _, arrive = M.schedule()
 		local windowDay = M.dayIndex() - (M.hour() < arrive and 1 or 0)

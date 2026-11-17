@@ -6,10 +6,10 @@ require "MapToMapBus/MapToMapBus_Core"
 
 local M = MapToMapBus
 
-local function takeFare(player)
-	local itemType, count = M.fare()
+local function takeFare(player, lineId)
+	local itemType, count = M.fare(lineId)
 	if count <= 0 then return true end
-	local ok = M.countFare(player)
+	local ok = M.countFare(player, lineId)
 	if not ok then return false end
 	local inv = player:getInventory()
 	for _ = 1, count do
@@ -48,7 +48,7 @@ local function onClientCommand(module, command, player, args)
 	local r = (tonumber(M.option("StopRadius", 12)) or 12) + 2
 	local dx, dy = player:getX() - from.x, player:getY() - from.y
 	if dx * dx + dy * dy > r * r then return deny(player, "IGUI_MapToMapBus_TooFar", args) end
-	if not takeFare(player) then return deny(player, "IGUI_MapToMapBus_NoFare", args) end
+	if not takeFare(player, args.line) then return deny(player, "IGUI_MapToMapBus_NoFare", args) end
 	reply(player, "depart", { from = from.id, to = to.id, line = args.line, playerNum = args.playerNum })
 end
 

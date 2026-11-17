@@ -1,7 +1,10 @@
 -- Map to Map Bus: zone import for a map added to an existing save.
 --
--- Called from Java (maptomapbus.ZoneImport) just before the game indexes
--- zones, for each loaded map with no zones on its cells. On load the game
+-- maptomapbus.ZoneImport (Java) normally reads and registers the zones itself;
+-- it calls MapToMapBus_ImportZones below only for a file its reader can't
+-- read, and MapToMapBus_RegisterBasement for basements (a Lua API).
+-- This runs just before the game indexes zones, for each loaded map with no
+-- zones on its cells. On load the game
 -- registers objects.lua zones, then map_zone.bin and map_animals.bin replace
 -- them with the zones saved last time, so a map added since then loses the
 -- kinds that are saved: plain, region, geometry, world-gen, vehicle (parking
@@ -110,6 +113,17 @@ function MapToMapBus_ImportZones(dir, live)
 	live = live == true
 	local n = importFile("media/maps/" .. dir .. "/objects.lua", "objects", dir, live)
 	n = n + importFile("media/maps/" .. dir .. "/regions.lua", "regions", dir, live)
-	getWorld():checkVehiclesZones()
+	-- The game's own duplicate check compares every vehicle zone with every
+	-- other; the Java side does the same in one pass.
+	if MapToMapBusJava and MapToMapBusJava.dedupeVehicleZones then
+		MapToMapBusJava.dedupeVehicleZones()
+	else
+		getWorld():checkVehiclesZones()
+	end
 	print("[MapToMapBus] imported " .. n .. " zones for " .. dir .. (live and " (live mount)" or ""))
+end
+
+-- A basement spawn location, for the Java importer (live mounts).
+function MapToMapBus_RegisterBasement(dir, name, type, x, y, z, w, h, props)
+	Basements.getAPIv1():registerBasementSpawnLocation(dir, name, type, x, y, z, w, h, props)
 end

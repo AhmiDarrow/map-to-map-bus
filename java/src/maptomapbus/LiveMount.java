@@ -57,6 +57,8 @@ public final class LiveMount {
         pending = null;
         scratch = null;
         cellsParsed.set(0);
+        preparedCells = java.util.Collections.emptySet();
+        ZoneFile.reset();
     }
 
     // ---------- 1. parse, off the game thread
@@ -93,6 +95,8 @@ public final class LiveMount {
                 minX = Math.min(minX, r[0]); minY = Math.min(minY, r[1]); maxX = Math.max(maxX, r[2]); maxY = Math.max(maxY, r[3]);
                 total += ((Map<?, ?>) Game.get(mf, "infoHeaders")).size();
                 files.add(mf);
+                // Its zone files are read alongside, so the commit only registers them.
+                ZoneFile.preload(dir, path);
             }
             if (files.isEmpty()) { state = "parsed"; pending = files; return ""; }
             scratch = scratchGrid(minX, minY, maxX, maxY);
@@ -176,13 +180,57 @@ public final class LiveMount {
             for (Thread w : workers) w.join();
             if (failure[0] != null) throw failure[0];
             if (gen != generation) return;   // the world ended meanwhile
-            state = "parsed";
             Log.info("parsed " + cells.size() + " cells on " + threads + " threads in " + (System.currentTimeMillis() - t0) + " ms");
+            long r0 = System.currentTimeMillis();
+            int rooms = prepareRooms(grid, files);
+            if (gen != generation) return;
+            state = "parsed";
+            Log.info("indexed " + rooms + " rooms into their cells' chunks off the game thread in " + (System.currentTimeMillis() - r0) + " ms");
         } catch (Throwable t) {
             if (gen != generation) return;
             state = "error:" + t;
             Log.error("parsing map cells", t);
         }
+    }
+
+    /** Scratch cells whose rooms are already in their chunks (prepareRooms). Identity set. */
+    private static volatile java.util.Set<Object> preparedCells = java.util.Collections.emptySet();
+
+    /**
+     * The room indexing of commit step d, done ahead on the scratch cells while
+     * they are not yet in the world: each building's rooms go into the chunks
+     * of the first cell that lists it, in commit's own order, so the result is
+     * the same. A cell that later merges into an existing live cell is indexed
+     * again on the game thread (its rooms belong in the live cell's chunks).
+     */
+    private static int prepareRooms(Object grid, List<Object> files) throws Exception {
+        Class<?> cellCls = Game.cls("zombie.iso.IsoMetaCell");
+        Class<?> defCls = Game.cls("zombie.iso.BuildingDef");
+        Class<?> headerCls = Game.cls("zombie.iso.LotHeader");
+        Method getCellData = grid.getClass().getMethod("getCellData", int.class, int.class);
+        Method addRoom = cellCls.getMethod("addRoom", Game.cls("zombie.iso.RoomDef"), int.class, int.class);
+        Field cellX = headerCls.getField("cellX"), cellY = headerCls.getField("cellY");
+        Field cellBuildings = cellCls.getField("buildings");
+        Field defRooms = defCls.getField("rooms"), defOutside = defCls.getField("emptyoutside");
+        java.util.Set<Object> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        java.util.Set<Object> done = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        int n = 0;
+        for (Object mf : files) {
+            for (Object h : ((Map<?, ?>) Game.get(mf, "infoHeaders")).values()) {
+                int cx = cellX.getInt(h), cy = cellY.getInt(h);
+                Object cell = getCellData.invoke(grid, cx, cy);
+                if (cell == null) continue;
+                int ox = cx * 256, oy = cy * 256;
+                for (Object def : (List<?>) cellBuildings.get(cell)) {
+                    if (!seen.add(def)) continue;
+                    for (Object room : (List<?>) defRooms.get(def)) { addRoom.invoke(cell, room, ox, oy); n++; }
+                    for (Object room : (List<?>) defOutside.get(def)) { addRoom.invoke(cell, room, ox, oy); n++; }
+                }
+                done.add(cell);
+            }
+        }
+        preparedCells = done;
+        return n;
     }
 
     // ---------- 2. commit, on the game thread
@@ -260,16 +308,21 @@ public final class LiveMount {
                     cells++;
                 }
                 t = lap(steps, "cells into grid", t);
-                // d. buildings and rooms, for this map only (consolidateBuildings)
+                // d. buildings and rooms, for this map only (consolidateBuildings). Cells
+                // that went in whole had their rooms indexed while parsing (prepareRooms);
+                // only cells merged into existing ones are indexed here.
+                java.util.Set<Object> prepared = preparedCells;
                 for (Object h : mfHeaders.values()) {
                     int cx = cellX.getInt(h), cy = cellY.getInt(h);
                     Object cell = getCellData.invoke(live, cx, cy);
                     if (cell == null) continue;
+                    boolean indexed = prepared.contains(cell);
                     int ox = cx * 256, oy = cy * 256;
                     for (Object def : (List<?>) cellBuildings.get(cell)) {
                         if (!seen.add(def)) continue;
                         liveBuildings.add(def);
                         newDefs.add(def);
+                        if (indexed) continue;
                         for (Object room : (List<?>) defRooms.get(def)) addRoom.invoke(cell, room, ox, oy);
                         for (Object room : (List<?>) defOutside.get(def)) addRoom.invoke(cell, room, ox, oy);
                     }
