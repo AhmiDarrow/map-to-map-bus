@@ -8,7 +8,7 @@ import javax.imageio.ImageIO;
  * Offline check of the ride screen's motion: writes frames of the scene at
  * 30 fps (the scene's own 720x405) as numbered PNGs, to be strung together.
  *
- *   java -cp <classes> maptomapbus.ClipPreview <out dir> <seconds> [line] [hour] [skip] [ride dir] [cross]
+ *   java -cp <classes> maptomapbus.ClipPreview <out dir> <seconds> [line] [hour] [skip] [ride dir] [cross] [steer]
  *
  * With "cross", the clip is a whole ride between maps: town, country, town.
  */
@@ -30,6 +30,11 @@ public final class ClipPreview {
         int n = (int) Math.round(secs * 30);
         for (int i = 0; i < n; i++) {
             s.journey = (double) i / n;
+            if (a.length > 7 && a[7].equals("steer")) {
+                // Someone at the wheel from 4 s to 12 s: weaving up and down the road.
+                double t = i / 30.0;
+                s.steer = t > 4 && t < 12 ? (Math.sin(t * 1.7) > 0.3 ? 1 : Math.sin(t * 1.7) < -0.3 ? -1 : 0) : 0;
+            }
             s.update(1 / 30.0);
             s.render();
             img.setRGB(0, 0, Scene.BW, Scene.BH, s.buf, 0, Scene.BW);

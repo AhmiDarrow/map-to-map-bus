@@ -11,6 +11,7 @@
     "IGUI_MapToMapBus_Free": "free",
     "IGUI_MapToMapBus_Riding": "Riding the %1 to %2...",
     "IGUI_MapToMapBus_Arrived": "%1",
+    "IGUI_MapToMapBus_Securing": "The bus has arrived at %1. Securing the bus stop...",
     "IGUI_MapToMapBus_Here": "The %1 is at the stop",
     "IGUI_MapToMapBus_Off": "The buses are not running",
     "IGUI_MapToMapBus_NoRoute": "That bus doesn't go there",

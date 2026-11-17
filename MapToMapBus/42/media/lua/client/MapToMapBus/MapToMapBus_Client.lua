@@ -229,14 +229,20 @@ local function tick()
 			-- Behind the ride screen, wait for the stop's booth (and its bus, if
 			-- one is due) to be put up, so they are there when it lifts.
 			sendClientCommand(p, M.MOD_ID, "arriving", { stop = trip.stop.id, playerNum = p:getPlayerNum() })
-			trip.phase, trip.t = "settle", 0
+			trip.phase, trip.t, trip.settleUntil = "settle", 0, (nowMs() or 0) + 3500
+			if trip.java and MapToMapBusJava.rideNote then
+				pcall(MapToMapBusJava.rideNote, getText("IGUI_MapToMapBus_Securing", trip.stop.name))
+			end
 		end
 	elseif trip.phase == "settle" then
 		local stop = trip.stop
 		local booths = M.option("Booths", true) ~= false
 		local ready = (not booths or stop.booth) and (not stop.booth or not M.busDue(stop) or M.busInBay(stop))
-		-- At most about six seconds; a stop that can't have a booth doesn't hold the rider.
-		if ready or trip.t > 360 then
+		-- At most 3.5 s of real time (frames can be slow just after a load);
+		-- a stop that can't have a booth doesn't hold the rider long.
+		local now = nowMs()
+		if ready or not now or now >= trip.settleUntil or trip.t > 600 then
+			if trip.java and MapToMapBusJava.rideNote then pcall(MapToMapBusJava.rideNote, "") end
 			-- The booth may have gone up since we landed: stand at its kerb.
 			local sq = stop.booth and landing(stop.x, stop.y, stop.z)
 			if sq then p:teleportTo(sq:getX() + 0.5, sq:getY() + 0.5, sq:getZ()) end
@@ -248,9 +254,27 @@ local function tick()
 	end
 end
 
+-- While the ride screen is up, W/S or the up/down arrows steer its bus.
+local function keyDown(k)
+	local ok, down = pcall(isKeyDown, k)
+	return ok and down
+end
+
+local function steerKeys()
+	if not (trip and trip.java and MapToMapBusJava.rideSteer and Keyboard) then return end
+	local dir = 0
+	if keyDown(Keyboard.KEY_W) or keyDown(Keyboard.KEY_UP) then dir = dir - 1 end
+	if keyDown(Keyboard.KEY_S) or keyDown(Keyboard.KEY_DOWN) then dir = dir + 1 end
+	if dir ~= trip.steer then
+		trip.steer = dir
+		pcall(MapToMapBusJava.rideSteer, dir)
+	end
+end
+
 -- A ride must always end: an error mid-ride refunds the fare and lets the rider go.
 onTick = function()
 	if not trip then return end
+	pcall(steerKeys)
 	local ok, err = pcall(tick)
 	if not ok and trip then
 		print("[MapToMapBus] ride stopped by an error: " .. tostring(err))

@@ -61,6 +61,7 @@ public final class RideScreen {
         tripHours = Math.max(0, trip);
         minMs = (long) (Math.max(0, minSeconds) * 1000);
         endRequested = false;
+        note = null;
         failed = false;
         startMs = System.currentTimeMillis();
         lastUpdateNs = System.nanoTime();
@@ -71,6 +72,18 @@ public final class RideScreen {
     }
 
     /** The ride is over: fade once it has lasted its minimum, or at once when it failed. */
+    /** The rider's keys: -1 up, +1 down, 0 none. */
+    static void steer(int dir) {
+        if (scene != null) scene.steer = Integer.signum(dir);
+    }
+
+    /** A line shown in place of the trip's stage, e.g. while the stop is made safe on arrival. */
+    static volatile String note;
+
+    static void note(String text) {
+        note = text == null || text.isEmpty() ? null : text;
+    }
+
     static void end(boolean rideFailed) {
         if (!armed) return;
         failed = rideFailed;
@@ -254,6 +267,9 @@ public final class RideScreen {
 
     static String stageText() {
         if (failed) return "The bus turned back";
+        // The note (the stop being made safe) only once the ride's time is up and
+        // the screen is held for it; until then the usual stages and time to go.
+        if (note != null && System.currentTimeMillis() - startMs >= minMs) return note;
         float t = travel();
         if (t < 0.08f) return "Boarding at " + from;
         if (t >= 0.97f) return "Pulling into " + stop;

@@ -276,7 +276,23 @@ final class Scene {
     }
 
     // ---------- simulation
+    // ---------- a rider at the wheel (not advertised anywhere)
+    /** -1 the far lane, +1 the near lane, 0 hands off; set by the ride screen from the keys. */
+    volatile int steer;
+    double manualUntil = -1;   // the driver takes back the wheel 10 s after the last key
+
+    boolean manual() { return cycle < manualUntil; }
+
     void update(double dt) {
+        int st = steer;
+        if (st != 0) {
+            // Up: the far lane. Down: the near one.
+            manualUntil = cycle + 10;
+            laneTarget = st < 0 ? LANE_FAR : LANE_NEAR;
+        } else if (manualUntil > 0 && !manual()) {
+            manualUntil = -1;
+            laneTarget = LANE_NEAR;   // the driver drives again, back in his lane
+        }
         if (rain < 0) rain = sky.light < 0.8f && rng.nextDouble() < 0.45 ? 0.5 + rng.nextDouble() * 0.5 : 0;
         travelled += dt * SPEED;
         rural = crossMap ? ruralFor(journey) : 0;
@@ -294,7 +310,8 @@ final class Scene {
             events++;
             Walker z = new Walker();
             z.x = travelled + W + 30;
-            z.y = laneTarget;
+            // At the wheel, they come at you in either lane.
+            z.y = manual() ? (rng.nextBoolean() ? LANE_FAR : LANE_NEAR) : laneTarget;
             z.dir = -1; z.speed = 3; z.onRoad = true; z.reach = 1;
             z.skin = SKIN[events % SKIN.length]; z.cloth = CLOTH[events % CLOTH.length]; z.pants = PANTS[events % PANTS.length];
             z.plan = events % 3 != 1 ? "hit" : "dodge";
@@ -315,6 +332,13 @@ final class Scene {
             if (!z.onRoad) { z.x += z.dir * z.speed * dt * 0.5; continue; }
             z.x -= z.speed * dt;   // shambling toward the bus
             double ahead = (z.x - travelled) - (busX + 30);
+            if (manual()) {
+                // Whatever is in front of the bus when it gets there is hit; the rest go by.
+                if (!"passed".equals(z.plan) && ahead <= 0 && ahead > -6) {
+                    if (Math.abs(z.y - laneY) < 5) { splat(z); z.dead = true; } else z.plan = "passed";
+                }
+                continue;
+            }
             if ("dodge".equals(z.plan) && ahead < 80 && ahead > -50)
                 laneTarget = Math.abs(z.y - LANE_NEAR) < 4 ? LANE_FAR : LANE_NEAR;
             if ("dodge".equals(z.plan) && ahead < -50) { laneTarget = LANE_NEAR; z.plan = "passed"; }
@@ -332,7 +356,8 @@ final class Scene {
             if (c.flying) { c.x += (c.vx + SPEED * 0.15) * dt; c.y += c.vy * dt; c.vy += 2 * dt; }
         }
         double dy = laneTarget - laneY;
-        laneY += Math.max(-16 * dt, Math.min(16 * dt, dy));
+        double turn = manual() ? 30 : 16;
+        laneY += Math.max(-turn * dt, Math.min(turn * dt, dy));
         double lean = dy > 0.5 ? 0.22 : dy < -0.5 ? -0.22 : 0;
         yaw += (lean - yaw) * Math.min(1, dt * 5);
         for (Iterator<Gib> it = gibs.iterator(); it.hasNext();) {
@@ -407,8 +432,8 @@ final class Scene {
 
         drawSky(s, flash);
         skyline(s, k, ox);
+        farms(s, k, ox);   // behind the far hills: they come up over the crest, never stand on a hillside
         hill(64, 8, 0.03, travelled * 0.12, s.hillFar, ox);
-        farms(s, k, ox);
         hill(74, 5, 0.055, travelled * 0.3 + 40, s.hillNear, ox);
         treeline(s, ox);
         powerLines(s, k, ox);
@@ -556,7 +581,7 @@ final class Scene {
         double p = 0.12, off = travelled * p, gap = 34;
         if (rural <= 0) return;
         int col = scale(s.hillFar, 0.55f), roof = scale(s.hillFar, 0.4f);
-        // Like the town sinking, the farms rise from behind the near hills as the country opens up
+        // Like the town sinking, the farms rise from behind the far hills as the country opens up
         // (this far back the hills scroll too slowly for much to come into view on a short ride).
         double rise = (1 - smooth(0, 0.7, rural)) * 18;
         for (int i = -2; i < W / gap + 3; i++) {
@@ -656,14 +681,75 @@ final class Scene {
         for (int i = -1; i < 3; i++) {
             int id = i + (int) Math.floor(travelled / sg);
             double x = i * sg - (travelled % sg) + 120 + ox;
-            fill(x + 6, ROAD_TOP - 22, 1, 18, dark);
-            int board = hash(id + 950) > 0.5 ? 0x2f5a3a : 0x6a6a5e;   // a green road sign or a dead billboard
-            fill(x, ROAD_TOP - 30, 14, 9, shade(board, k));
-            fill(x + 1, ROAD_TOP - 29, 12, 1, shade(0xd8d6c8, k * 0.8f));
-            for (int j = 0; j < 4; j++) fill(x + 2 + j * 3, ROAD_TOP - 26, 2, 1, shade(0xd8d6c8, k * 0.8f));
-            if (hash(id + 951) > 0.4) blendRect(x + 3, ROAD_TOP - 28, 4, 5, 0x6a0c0a, 0.7f);   // shot up, bled on
-            if (hash(id + 952) > 0.5) fill(x + 9, ROAD_TOP - 31, 2, 1, shade(0x101012, Math.max(k, 0.8f)));   // a crow on it
+            drawSign(x, id, k);
         }
+    }
+
+    /**
+     * A sign at the road's edge, standing on the verge (its feet on the ground
+     * line just above the road): a green highway sign on two steel posts, a
+     * speed limit sign, or a billboard on wooden legs. Light posts and an
+     * outline so they read as signs at night too.
+     */
+    private void drawSign(double x, int id, float k) {
+        double g = ROAD_TOP - 1;   // where the posts stand
+        float kk = Math.max(k, 0.55f);
+        int steel = shade(0x9a9a92, kk), steelDark = shade(0x5a5a54, kk), white = shade(0xe6e4d8, kk), ink = shade(0x141414, kk);
+        double kind = hash(id + 950);
+        if (kind < 0.45) {   // green highway sign: "LOUISVILLE 12 ->" as white strokes
+            fill(x + 3, g - 17, 1, 17, steel); fill(x + 4, g - 17, 1, 17, steelDark);
+            fill(x + 16, g - 17, 1, 17, steel); fill(x + 17, g - 17, 1, 17, steelDark);
+            boolean crooked = hash(id + 953) > 0.6;   // one bolt gone: it hangs down at one end
+            for (int col = 0; col < 21; col++) {
+                double drop = crooked ? Math.floor(col / 7.0) : 0;
+                fill(x + col, g - 27 + drop, 1, 10, col == 0 || col == 20 ? ink : shade(0x2c6a3e, kk));
+                fill(x + col, g - 27 + drop, 1, 1, ink);
+                fill(x + col, g - 18 + drop, 1, 1, ink);
+                if (col >= 1 && col <= 19) {   // white border
+                    fill(x + col, g - 26 + drop, 1, 1, white);
+                    fill(x + col, g - 19 + drop, 1, 1, white);
+                }
+                if (col == 1 || col == 19) fill(x + col, g - 26 + drop, 1, 8, white);
+                if (col >= 3 && col <= 13 && hash(id * 31 + col) > 0.25) fill(x + col, g - 24 + drop, 1, 2, white);   // the town's name
+                if (col >= 3 && col <= 6 && col != 5) fill(x + col, g - 21 + drop, 1, 1, white);   // the miles
+                if (col >= 13 && col <= 17) fill(x + col, g - 21 + drop, 1, 1, white);   // an arrow
+                if (col == 16) fill(x + col, g - 22 + drop, 1, 3, white);
+            }
+            for (int b = 0; b < 4; b++)   // bullet holes
+                if (hash(id * 7 + b) > 0.45) fill(x + 2 + Math.floor(hash(id * 7 + b + 1) * 17), g - 25 + Math.floor(hash(id * 7 + b + 2) * 6), 1, 1, ink);
+            if (hash(id + 952) > 0.5) crowOn(x + 6, g - 28, k);
+        } else if (kind < 0.7) {   // speed limit: a white plate on one post
+            fill(x + 3, g - 13, 1, 13, steel); fill(x + 4, g - 13, 1, 13, steelDark);
+            fill(x, g - 21, 8, 9, ink);
+            fill(x + 1, g - 20, 6, 7, white);
+            fill(x + 1, g - 19, 6, 1, ink);   // "SPEED LIMIT" as a dark line
+            for (int d = 0; d < 2; d++) {   // "55"
+                double dx = x + 1.5 + d * 3;
+                fill(dx, g - 17, 2, 1, ink); fill(dx, g - 17, 1, 2, ink); fill(dx, g - 16, 2, 1, ink);
+                fill(dx + 1, g - 16, 1, 2, ink); fill(dx, g - 15, 2, 1, ink);
+            }
+            if (hash(id + 951) > 0.5) blendRect(x + 4, g - 20, 3, 4, 0x6a0c0a, 0.75f);   // bloody handprint
+        } else {   // billboard on wooden legs, its ad faded and torn
+            int wood = shade(0x5a4430, kk), woodDark = shade(0x3a2c20, kk);
+            for (int leg : new int[] {4, 21}) { fill(x + leg, g - 16, 2, 16, wood); fill(x + leg + 1, g - 16, 1, 16, woodDark); }
+            fill(x + 2, g - 10, 22, 1, woodDark);   // a cross brace
+            fill(x, g - 30, 27, 14, ink);
+            int[] ad = {0xb04a2a, 0xd8b45a, 0x3a6a9a, 0x8a3a6a};
+            int a1 = ad[(int) (hash(id + 954) * 4) % 4], a2 = ad[(int) (hash(id + 955) * 4) % 4];
+            fill(x + 1, g - 29, 25, 12, shade(mixRaw(a1, 0xb8b4a4, 0.45f), kk));
+            fill(x + 2, g - 28, 10, 10, shade(mixRaw(a2, 0xb8b4a4, 0.35f), kk));   // the picture
+            for (int r = 0; r < 3; r++) fill(x + 14, g - 27 + r * 3, 10 - r * 3, 1, shade(0x2a2a2a, kk));   // its words
+            fill(x + 17, g - 29, 6, 5, shade(0xc8c4b4, kk));   // a torn-off strip
+            if (hash(id + 951) > 0.35)   // "HELP" sprayed across it
+                for (int c = 0; c < 4; c++) { fill(x + 5 + c * 4, g - 24, 1, 4, 0x8a1410); fill(x + 5 + c * 4, g - 24, 2, 1, 0x8a1410); }
+            if (hash(id + 952) > 0.4) crowOn(x + 18, g - 31, k);
+        }
+    }
+
+    private void crowOn(double x, double y, float k) {
+        int c = shade(0x101012, Math.max(k, 0.8f));
+        fill(x, y - 1, 2, 2, c);
+        fill(x + 2, y - 1, 1, 1, c);
     }
 
     /** The near side, closer than the road, so it rushes past fastest: fence posts and tall weeds, blurred. */
@@ -731,14 +817,17 @@ final class Scene {
         // the paint or the frames, and a little of it falls on the road.
         float lit = Math.max(0f, Math.min(1f, (0.78f - k) / 0.3f));
         boolean[] glass = bus.glass == null ? null : bus.glass[best];
-        double bulb = 0.86 + 0.08 * Math.sin(cycle * 2.3) + 0.06 * Math.sin(cycle * 17.0)
-                - (Math.sin(cycle * 0.9) > 0.97 ? 0.35 : 0);   // now and then it browns out
+        // Strip lights down the cabin, bright and steady; now and then they dip.
+        double bulb = 0.97 + 0.03 * Math.sin(cycle * 23.0) - (Math.sin(cycle * 0.9) > 0.98 ? 0.25 : 0);
         int gTop = glass == null ? 0 : bus.glassTop[best], gBot = glass == null ? 0 : bus.glassBot[best];
         if (lit > 0 && glass != null) {
             for (int px = 0; px < bus.fw; px += 2) {
                 boolean any = false;
                 for (int py = gTop; py <= gBot && !any; py++) any = glass[py * bus.fw + px];
-                if (any) blendRect(left + px, ground, 2, 3, 0xc88a44, 0.1f * lit * (float) bulb);
+                if (any) {   // a pool of light on the road beside the bus
+                    blendRect(left + px, ground - 1, 2, 3, 0xf0d898, 0.22f * lit * (float) bulb);
+                    blendRect(left + px, ground + 2, 2, 3, 0xf0d898, 0.1f * lit * (float) bulb);
+                }
             }
         }
         for (int py = 0; py < bus.fh; py++) {
@@ -748,8 +837,8 @@ final class Scene {
                 int rgb = shade(c & 0xffffff, Math.min(1f, k * 1.05f));
                 if (lit > 0 && glass != null && glass[py * bus.fw + px]) {
                     double t = gBot > gTop ? (py - gTop) / (double) (gBot - gTop) : 0.5;
-                    // Warm at the ceiling, falling off toward the seats.
-                    int inside = mixRaw(0xe0a858, 0x6a3c1c, (float) Math.min(1, t * 1.1));
+                    // Bright at the ceiling lights, a little warmer down by the seats.
+                    int inside = mixRaw(0xfff2cc, 0xd8a868, (float) Math.min(1, t * 1.1));
                     inside = scale(inside, (float) bulb);
                     // Passengers: heads and shoulders against the light, some seats empty.
                     int seat = (int) Math.floor((px + 2) / 6.0);
@@ -757,10 +846,10 @@ final class Scene {
                     if (hash(seat * 31 + 7) > 0.3 && t > 0.35) {
                         boolean head = t < 0.7 && sx >= 2 && sx <= 3 && t > 0.4 + hash(seat) * 0.12;
                         boolean body = t >= 0.7 && sx >= 1 && sx <= 4;
-                        if (head || body) inside = scale(inside, 0.22f);
+                        if (head || body) inside = scale(inside, 0.18f);
                     }
                     // Keep a little of the glass (dirt, cracks, mesh) over it.
-                    rgb = mixRaw(rgb, inside, lit * 0.82f);
+                    rgb = mixRaw(rgb, inside, lit * 0.93f);
                 }
                 fill(left + px, top + py, 1, 1, rgb);
             }
@@ -867,11 +956,31 @@ final class Scene {
         }
         if (w.burning) {
             double fl = 0.5 + 0.5 * Math.sin(cycle * 13 + w.seed % 7) * Math.sin(cycle * 7.3);
-            blendDisc(x + 10, y - 8, 9 + fl * 3, 0xe06a2a, 0.2f + (float) fl * 0.15f);
+            blendDisc(x + 10, y - 7, 9 + fl * 3, 0xe06a2a, 0.2f + (float) fl * 0.15f);
+            // It burns inside: the empty windows glow, and the flames come up
+            // out of the cabin and the engine bay, rooted below the roof line.
+            if (!w.flipped) {
+                int glow = Math.sin(cycle * 11 + w.seed % 5) > 0 ? 0xf0a040 : 0xd8582a;
+                fill(x + 5, y - 9, 4, 2, glow); fill(x + 11, y - 9, 4, 2, glow);
+            }
             for (int i = 0; i < 6; i++) {
-                double fx = x + 4 + i * 2.5, fh = 2 + Math.abs(Math.sin(cycle * 9 + i * 1.3)) * 4;
-                fill(fx, y - 10 - fh, 2, fh, i % 2 == 0 ? 0xf0a040 : 0xe0602a);
-                fill(fx, y - 10 - fh * 0.5, 2, fh * 0.5, 0xffd27a);
+                if (hash((int) (w.seed % 997) + i) < 0.25) continue;   // gaps: tongues of fire, not a wall
+                double fx = x + 2 + i * 3.2;
+                boolean cabin = !w.flipped && fx >= x + 4 && fx < x + 15;
+                double base = w.flipped ? y - 3 : cabin ? y - 8 : y - 4;   // inside the body
+                double fh = (cabin ? 4 : 3) + Math.abs(Math.sin(cycle * 9 + i * 1.3)) * (cabin ? 4 : 3);
+                fill(fx, base - fh, 2, fh, i % 2 == 0 ? 0xf0a040 : 0xe0602a);
+                fill(fx, base - fh * 0.45, 2, fh * 0.45, 0xffd27a);
+            }
+            // The car's lower body over the flames' roots: the fire rises out of
+            // it, and the car keeps its shape. Scorched where it burns.
+            int scorched = scale(mixRaw(body, 0x1a1210, 0.45f), 1f);
+            if (w.flipped) {
+                fill(x, y - 3, 22, 3, scorched);
+                fill(x + 3, y - 1, 4, 2, dark); fill(x + 15, y - 1, 4, 2, dark);
+            } else {
+                fill(x, y - 5, 22, 4, scorched);
+                fill(x + 2, y - 1, 4, 2, dark); fill(x + 16, y - 1, 4, 2, dark);
             }
         }
         for (Puff p : puffs) if (p.smoke && Math.abs(p.x - w.x - 10) < 12) drawPuff(p, p.x - travelled, k);

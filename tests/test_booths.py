@@ -172,6 +172,16 @@ def test_arrival_puts_up_booth_and_bus_at_once():
     h.check(e("#VEHICLES") == 1, "once both are in it stops looking (no second bus)")
 
 
+def test_no_lua_next():
+    """PZ's Lua (Kahlua) has no next(); the test runtime does, so check the source."""
+    import re
+    root = Path(__file__).resolve().parents[1] / "MapToMapBus"
+    bad = [f"{f.name}:{i}" for f in root.rglob("*.lua")
+           for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+           if re.search(r"(?<![.:\w])next\s*\(", line.split("--")[0])]
+    h.check(not bad, f"no next() in the mod's Lua ({', '.join(bad)})")
+
+
 def test_reload_moves_stop():
     lua, _ = world()
     lua.execute("""STORE = { MapToMapBus = { booths = { tv_depot = { x = 51700, y = 47600, z = 0, f = 'E' } }, buses = {} } }""")

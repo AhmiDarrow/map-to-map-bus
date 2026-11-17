@@ -479,7 +479,8 @@ Events.EveryOneMinute.Add(update)
 -- A rider about to arrive: their stop is looked at several times a second
 -- (not once a game minute) until its booth stands and its bus, if one is due,
 -- is in, so both are there when the ride screen lifts. Gives up after 20 s.
-local hurried = {}
+-- (PZ's Lua has no next(): a count says whether any stop is hurried.)
+local hurried, hurriedCount = {}, 0
 
 local function nowMs()
 	local ok, ms = pcall(getTimestampMs)
@@ -487,25 +488,27 @@ local function nowMs()
 end
 
 function M.hurryStop(id)
-	if M.stops[id] then hurried[id] = nowMs() + 20000 end
+	if not M.stops[id] then return end
+	if not hurried[id] then hurriedCount = hurriedCount + 1 end
+	hurried[id] = nowMs() + 20000
 end
 
 local hurryTick = 0
 Events.OnTick.Add(function()
-	if next(hurried) == nil then return end
+	if hurriedCount <= 0 then return end
 	hurryTick = hurryTick + 1
 	if hurryTick % 10 ~= 0 then return end
-	if not M.enabled() then hurried = {} return end
+	if not M.enabled() then hurried, hurriedCount = {}, 0 return end
 	local now, maps = nowMs(), M.loadedMaps()
 	for id, untilMs in pairs(hurried) do
 		local stop = M.stops[id]
 		if not stop or now > untilMs then
-			hurried[id] = nil
+			hurried[id], hurriedCount = nil, hurriedCount - 1
 		elseif M.stopLoaded(stop, maps) and nearPlayer(stop) then
 			updateStop(stop, false)
 			local done = stop.noBooth or M.option("Booths", true) == false
 				or (stop.booth and (not M.busDue(stop) or findBus(id)))
-			if done then hurried[id] = nil end
+			if done then hurried[id], hurriedCount = nil, hurriedCount - 1 end
 		end
 	end
 end)

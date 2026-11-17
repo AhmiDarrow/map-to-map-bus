@@ -59,6 +59,16 @@ public final class Api {
         }
     }
 
+    /** The ride screen's bus follows the rider's keys: -1 up the road, +1 down, 0 none. */
+    public static void rideSteer(int dir) {
+        RideScreen.steer(dir);
+    }
+
+    /** A line on the ride screen in place of the trip stage (arriving: "securing the bus stop"); "" clears it. */
+    public static void rideNote(String text) {
+        RideScreen.note(text);
+    }
+
     /** Called after rideBegin: true when the ride goes to another map (town, country, town). */
     public static void rideCrossMap(boolean crossMap) {
         RideScreen.crossMap(crossMap);
