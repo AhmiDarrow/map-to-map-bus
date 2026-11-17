@@ -32,6 +32,8 @@ M.stopOrder = M.stopOrder or {}
 --   "local"   runs within one map, between the stops that list it.
 --   "link"    runs between maps, between the stops that list it (one or two a map).
 --   "any"     (lines added by other mods, by default) between maps, any stop that lists it.
+-- fare, farePerKm: the line's fare when the sandbox has no <id>Fare and
+--   <id>FarePerKm: a base, plus this much per km of the ride.
 -- zombie: { outfit, female }: no longer used (each line's trophy is painted
 --   into its bus's skin by tools/make_bus_model.py); kept for mods that set it.
 function M.addLine(def)
@@ -57,10 +59,10 @@ function M.addStop(def)
 	M.stops[def.id] = def
 end
 
-M.addLine{ id = "SlowHound", zombie = { outfit = "Retiree", female = 0 }, kind = "local", offset = 0,    name = "Slow Hound",    color = { 0.55, 0.65, 0.85 }, motto = "Leave the driving to someone else." }
-M.addLine{ id = "DoxsonSprint", zombie = { outfit = "FitnessInstructor", female = 100 }, kind = "express", offset = 2, name = "Doxson Sprint", color = { 0.90, 0.55, 0.20 }, motto = "Nonstop, mostly." }
-M.addLine{ id = "Megabust", zombie = { outfit = "Hobbo", female = 0 }, kind = "link", offset = 4,     name = "Megabust",      color = { 0.95, 0.80, 0.15 }, motto = "Fares from one dollar. Seats from none." }
-M.addLine{ id = "Trailwaze", zombie = { outfit = "Ranger", female = 0 }, kind = "local", offset = 6,    name = "Trailwaze",     color = { 0.35, 0.75, 0.45 }, motto = "The long way, every way." }
+M.addLine{ id = "SlowHound", zombie = { outfit = "Retiree", female = 0 }, kind = "local", offset = 0, fare = 2, farePerKm = 0.25,    name = "Slow Hound",    color = { 0.55, 0.65, 0.85 }, motto = "Leave the driving to someone else." }
+M.addLine{ id = "DoxsonSprint", zombie = { outfit = "FitnessInstructor", female = 100 }, kind = "express", offset = 2, fare = 20, farePerKm = 0.08, name = "Doxson Sprint", color = { 0.90, 0.55, 0.20 }, motto = "Nonstop, mostly." }
+M.addLine{ id = "Megabust", zombie = { outfit = "Hobbo", female = 0 }, kind = "link", offset = 4, fare = 10, farePerKm = 0.04,     name = "Megabust",      color = { 0.95, 0.80, 0.15 }, motto = "Fares from ten dollars. Seats from none." }
+M.addLine{ id = "Trailwaze", zombie = { outfit = "Ranger", female = 0 }, kind = "local", offset = 6, fare = 3, farePerKm = 0.25,    name = "Trailwaze",     color = { 0.35, 0.75, 0.45 }, motto = "The long way, every way." }
 
 -- Sandbox ------------------------------------------------------------------
 
@@ -106,12 +108,26 @@ function M.lineEnabled(lineId)
 	return M.lines[lineId] ~= nil and sv(lineId, true) ~= false
 end
 
--- The fare for a line: its own <id>Fare option, else FareCount (lines added by
--- other mods). Returns item type, count.
-function M.fare(lineId)
-	local count = lineId and sv(lineId .. "Fare", nil)
-	if count == nil then count = sv("FareCount", 10) end
-	return tostring(sv("FareItem", "Base.Money")), math.max(0, tonumber(count) or 0)
+-- Fares go by distance: a base fare plus so much a km of the ride, so a hop
+-- across town costs a few dollars and a ride to another map a good deal more.
+-- A line's own <id>Fare and <id>FarePerKm options, else its addLine fare and
+-- farePerKm, else FareCount and FarePerKm (lines added by other mods).
+-- Returns the base and the price per km.
+function M.fareRate(lineId)
+	local line = lineId and M.lines[lineId]
+	local base = lineId and sv(lineId .. "Fare", nil)
+	if base == nil then base = line and line.fare or sv("FareCount", 10) end
+	local perKm = lineId and sv(lineId .. "FarePerKm", nil)
+	if perKm == nil then perKm = line and line.farePerKm or sv("FarePerKm", 0.05) end
+	return math.max(0, tonumber(base) or 0), math.max(0, tonumber(perKm) or 0)
+end
+
+-- The fare for a ride from `from` to `to` on a line (without stops: the base
+-- fare). Returns the item type and how many.
+function M.fare(lineId, from, to)
+	local base, perKm = M.fareRate(lineId)
+	local km = from and to and M.rideKm(from, to) or 0
+	return tostring(sv("FareItem", "Base.Money")), math.floor(base + perKm * km + 0.5)
 end
 
 -- Clock --------------------------------------------------------------------
@@ -479,6 +495,15 @@ function M.distanceKm(a, b)
 	return nil
 end
 
+-- How far a ride goes, for its fare: the real distance, or (stops that
+-- don't say where they are) the sandbox ride length at the bus speed.
+function M.rideKm(from, to)
+	local km = M.distanceKm(from, to)
+	if km then return km end
+	local speed = math.max(10, tonumber(sv("BusSpeed", 70)) or 70)
+	return math.max(0, tonumber(sv("TravelHours", 6)) or 6) * speed
+end
+
 function M.tripHours(from, to)
 	local km = from and to and M.distanceKm(from, to)
 	if not km then return math.max(0, tonumber(sv("TravelHours", 6)) or 6) end
@@ -486,9 +511,19 @@ function M.tripHours(from, to)
 	return km / speed + math.max(0, tonumber(sv("StopHours", 0.5)) or 0.5)
 end
 
-function M.countFare(player, lineId)
-	local item, count = M.fare(lineId)
+-- What the rider has toward the fare: the fare item, and for money, each
+-- bundle as the hundred bills it holds. Returns enough, have.
+M.BUNDLE, M.BUNDLE_COUNT = "Base.MoneyBundle", 100
+function M.fareFunds(player, item)
+	local inv = player:getInventory()
+	local have = inv:getCountTypeRecurse(item)
+	if item == "Base.Money" then have = have + M.BUNDLE_COUNT * inv:getCountTypeRecurse(M.BUNDLE) end
+	return have
+end
+
+function M.countFare(player, lineId, from, to)
+	local item, count = M.fare(lineId, from, to)
 	if count <= 0 then return true, 0 end
-	local have = player:getInventory():getCountTypeRecurse(item)
+	local have = M.fareFunds(player, item)
 	return have >= count, have
 end

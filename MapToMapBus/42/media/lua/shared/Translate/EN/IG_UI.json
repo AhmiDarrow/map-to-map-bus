@@ -8,6 +8,8 @@
     "IGUI_MapToMapBus_NoService": "%1: not running",
     "IGUI_MapToMapBus_NoDest": "%1: no other stops in this world",
     "IGUI_MapToMapBus_Fare": "Fare: %1",
+    "IGUI_MapToMapBus_FareRate": "%1, plus %2 a km",
+    "IGUI_MapToMapBus_RideFare": "%1 to %2 (%3)",
     "IGUI_MapToMapBus_Free": "free",
     "IGUI_MapToMapBus_Riding": "Riding the %1 to %2...",
     "IGUI_MapToMapBus_Arrived": "%1",

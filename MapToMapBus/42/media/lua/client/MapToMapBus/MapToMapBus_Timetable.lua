@@ -92,11 +92,16 @@ local function nextBusText(lineId)
 	return getText("IGUI_MapToMapBus_TT_Next", when, hourText(arrive), hourText(arrive + wait), every)
 end
 
+-- A line's fare in general: its base, and so much a km (each ride's own
+-- price is in the stop menu).
 local function fareOf(lineId)
-	local item, count = M.fare(lineId)
-	if count <= 0 then return getText("IGUI_MapToMapBus_Free") end
+	local item = M.fare(lineId)
+	local base, perKm = M.fareRate(lineId)
+	if base <= 0 and perKm <= 0 then return getText("IGUI_MapToMapBus_Free") end
 	local script = getScriptManager():FindItem(item)
-	return count .. " x " .. (script and script:getDisplayName() or item)
+	local name = script and script:getDisplayName() or item
+	if perKm <= 0 then return base .. " x " .. name end
+	return getText("IGUI_MapToMapBus_FareRate", base .. " x " .. name, string.format("%.2f", perKm))
 end
 
 -- Every stop on a line, whatever map it is on (the express: every hub).

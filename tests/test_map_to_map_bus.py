@@ -100,9 +100,10 @@ function triggerEvent(name, module, command, args)
 end
 function sendRemoveItemFromContainer() end
 
-function makePlayer(x, y, money)
+function makePlayer(x, y, money, bundles)
     local items = {}
     for i = 1, money do items[i] = { type = "Base.Money" } end
+    for i = 1, bundles or 0 do table.insert(items, { type = "Base.MoneyBundle" }) end
     local inv = {}
     function inv:getCountTypeRecurse(t) local n = 0 for _, it in ipairs(items) do if it.type == t then n = n + 1 end end return n end
     function inv:AddItem(t) table.insert(items, { type = t }) return items[#items] end
@@ -114,7 +115,9 @@ function makePlayer(x, y, money)
     end
     return { getX = function() return x end, getY = function() return y end,
              getVehicle = function() return nil end,
-             getInventory = function() return inv end, money = function() return #items end }
+             getInventory = function() return inv end,
+             money = function() return inv:getCountTypeRecurse("Base.Money") end,
+             bundles = function() return inv:getCountTypeRecurse("Base.MoneyBundle") end }
 end
 """
 
@@ -238,8 +241,8 @@ def test_ticket_office():
     e = lua.eval
     lua.execute("LOTS = List({ 'Testville', 'Muldraugh, KY' })")
 
-    def ride(x, y, money, frm="tv_depot", to="ky_muldraugh", line="Megabust"):
-        lua.execute(f"SENT = {{}}; P = makePlayer({x}, {y}, {money})")
+    def ride(x, y, money, frm="tv_depot", to="ky_muldraugh", line="Megabust", bundles=0):
+        lua.execute(f"SENT = {{}}; P = makePlayer({x}, {y}, {money}, {bundles})")
         lua.execute(f"fire('OnClientCommand', 'MapToMapBus', 'ride', P, {{ from = '{frm}', to = '{to}', line = '{line}' }})")
         last = e("SENT[#SENT]")
         out = str(last.command), (str(last.args.reason) if last.args.reason else None), e("P.money()")
@@ -249,19 +252,24 @@ def test_ticket_office():
 
     close = False
     lua.execute("setClock(9, 5, 10)")   # Megabust: first day 1, shifted four
-    cmd, _, left = ride(51740, 47543, 15)
-    check(cmd == "depart" and left == 5, "on time with 15 money: departs, fare of 10 taken")
+    fare = e("select(2, MapToMapBus.fare('Megabust', MapToMapBus.stops.tv_depot, MapToMapBus.stops.ky_muldraugh))")
+    check(fare == 27, f"the Megabust to another map: $10 plus 4c a km of the ride (420 km estimated): {fare}")
+    cmd, _, left = ride(51740, 47543, 30)
+    check(cmd == "depart" and left == 3, "on time with 30 money: departs, fare of 27 taken")
     ticket = e("SENT[#SENT].args.ticket")
     lua.execute(f"fire('OnClientCommand', 'MapToMapBus', 'ride', P, {{ from = 'tv_depot', to = 'ky_muldraugh', line = 'Megabust' }})")
-    check(str(e("SENT[#SENT].args.reason")) == "IGUI_MapToMapBus_AlreadyRiding" and e("P.money()") == 5,
+    check(str(e("SENT[#SENT].args.reason")) == "IGUI_MapToMapBus_AlreadyRiding" and e("P.money()") == 3,
           "a second ticket while the first is open: refused, nothing taken")
     lua.execute(f"fire('OnClientCommand', 'MapToMapBus', 'refund', P, {{ ticket = {ticket} }})")
-    check(e("P.money()") == 15, "a refund gives the fare back, from the ticket office")
+    check(e("P.money()") == 30, "a refund gives the fare back, from the ticket office")
     lua.execute(f"fire('OnClientCommand', 'MapToMapBus', 'refund', P, {{ ticket = {ticket} }})")
-    check(e("P.money()") == 15, "and only once")
+    check(e("P.money()") == 30, "and only once")
     close = True
-    cmd, why, left = ride(51740, 47543, 4)
-    check(cmd == "denied" and why == "IGUI_MapToMapBus_NoFare" and left == 4, "short of the fare: denied, nothing taken")
+    cmd, why, left = ride(51740, 47543, 20)
+    check(cmd == "denied" and why == "IGUI_MapToMapBus_NoFare" and left == 20, "short of the fare: denied, nothing taken")
+    cmd, _, left = ride(51740, 47543, 5, bundles=1)
+    check(cmd == "depart" and left == 78 and e("P.bundles()") == 0,
+          "5 bills and a $100 bundle pay 27: the bundle is opened, 78 in bills back")
     cmd, why, _ = ride(51000, 47000, 15)
     check(cmd == "denied" and why == "IGUI_MapToMapBus_TooFar", "away from the stop: denied")
     cmd, why, _ = ride(51740, 47543, 15, to="ky_rosewood")
@@ -298,10 +306,10 @@ def test_ticket_office_other_world():
     lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Testville' }} }}")
     load_all(lua, req)
     lua.execute("MapToMapBusJava = { check = function() return '' end, addMaps = function() return '' end }")
-    lua.execute("setClock(9, 5, 10); SENT = {}; P = makePlayer(10624, 9885, 15)")
+    lua.execute("setClock(9, 5, 10); SENT = {}; P = makePlayer(10624, 9885, 30)")
     lua.execute("fire('OnClientCommand', 'MapToMapBus', 'ride', P, { from = 'ky_muldraugh', to = 'tv_depot', line = 'Megabust' })")
     last = lua.eval("SENT[#SENT]")
-    check(str(last.command) == "depart" and lua.eval("P.money()") == 5,
+    check(str(last.command) == "depart" and lua.eval("P.money()") == 3,
           "ride to a world not in the save departs and takes the fare")
 
 
@@ -536,6 +544,12 @@ def test_options():
           "each line has its own fare")
     lua.execute("MapToMapBus.addLine{ id = 'ModLine', name = 'Mod Line' }")
     check(e("select(2, MapToMapBus.fare('ModLine'))") == 7, "a mod's line falls back to FareCount")
+    lua.execute("mul, lou = MapToMapBus.stops['ky_muldraugh'], MapToMapBus.stops['ky_louisville']")
+    km0 = e("MapToMapBus.distanceKm(mul, lou)")
+    t = e("select(2, MapToMapBus.fare('Trailwaze', mul, lou))")
+    check(t == int(3 + 0.25 * km0 + 0.5), f"Trailwaze Muldraugh to Louisville: $3 plus 25c a km ({km0:.0f} km): {t}")
+    lua.execute("SandboxVars.MapToMapBus.TrailwazeFarePerKm = 0")
+    check(e("select(2, MapToMapBus.fare('Trailwaze', mul, lou))") == 3, "TrailwazeFarePerKm 0: the base fare only")
     km = e("MapToMapBus.distanceKm(MapToMapBus.stops['ky_muldraugh'], MapToMapBus.stops['ky_louisville'])")
     hours = e("MapToMapBus.tripHours(MapToMapBus.stops['ky_muldraugh'], MapToMapBus.stops['ky_louisville'])")
     check(abs(hours - (km / 70 + 2)) < 1e-9, "time at stops (StopHours) is added to the driving time")

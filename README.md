@@ -30,18 +30,18 @@ Every bus carries a trophy on its ram: a dead zombie built from the game's own b
 
 Each map has one **hub**: in vanilla Kentucky, Louisville. A map mod names its own hub, or gets one automatically. Every bus has its own kind of route:
 
-| Line | Route | Calls | Fare | Motto |
+| Line | Route | Calls | Fare (base + per km) | Motto |
 | --- | --- | --- | --- | --- |
-| **Doxson Sprint** | Express: hub to hub, between maps | day 3, then weekly | 25 | Nonstop, mostly. |
-| **Slow Hound** | Local: half of a map's towns and its hub | day 1, then weekly | 10 | Leave the driving to someone else. |
-| **Trailwaze** | Local: the other half and the hub | day 7, then weekly | 10 | The long way, every way. |
-| **Megabust** | Cheap link: one town per map to the other maps' link towns | day 5, then weekly | 3 | Fares from one dollar. Seats from none. |
+| **Doxson Sprint** | Express: hub to hub, between maps | day 3, then weekly | $20 + 8¢ | Nonstop, mostly. |
+| **Slow Hound** | Local: half of a map's towns and its hub | day 1, then weekly | $2 + 25¢ | Leave the driving to someone else. |
+| **Trailwaze** | Local: the other half and the hub | day 7, then weekly | $3 + 25¢ | The long way, every way. |
+| **Megabust** | Cheap link: one town per map to the other maps' link towns | day 5, then weekly | $10 + 4¢ | Fares from ten dollars. Seats from none. |
 
 For example, to get from Riverside, KY to a town on another map:
 - **Through the hubs:** the Trailwaze to Louisville, the Doxson Sprint to the other map's hub, then that map's local line to the town.
 - **The cheap way:** the Slow Hound to Muldraugh, then the Megabust to the other map's link town.
 
-A bus pulls in at dawn and leaves at dusk; both move with the seasons. Days are calendar days; day 0 is the date the game starts. Fares are `Base.Money`. Every number here is a sandbox option ([Options](#options)), and each line can be switched off.
+A bus pulls in at dawn and leaves at dusk; both move with the seasons. Days are calendar days; day 0 is the date the game starts. Fares go by distance: a base fare plus so much a km, so a ride across a map costs a few dollars and a ride to another map several times that (Muldraugh, KY to a map 650 km away: about $36 on the Megabust, $72 on the Doxson Sprint). Zombies carry about 50¢ each in their wallets; a $100 money bundle pays too, and the driver gives change in bills. Fares are `Base.Money`. Every number here is a sandbox option ([Options](#options)), and each line can be switched off.
 
 ## Riding
 
@@ -96,10 +96,10 @@ MapToMapBus.addStop{
 }
 ```
 
-A mod can also add a line with `MapToMapBus.addLine{ id, name, motto, offset, kind }`:
+A mod can also add a line with `MapToMapBus.addLine{ id, name, motto, offset, kind, fare, farePerKm }`:
 - **`kind`:** `"local"`, `"link"`, `"express"`, or `"any"` (the default), which runs between maps from every stop that lists it.
 - **Switching it off:** use the sandbox boolean named after its `id`.
-- **Its fare:** `<id>Fare` if that option exists, otherwise **Fare amount**.
+- **Its fare:** `<id>Fare` and `<id>FarePerKm` if those options exist, otherwise `fare` and `farePerKm` in its `addLine` table, otherwise **Base fare** and **Fare per km**.
 
 ### Every other map
 
@@ -125,21 +125,26 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Hours at the stop | `WaitHours` | 14 (1–24) | How long the bus waits before it leaves without you, when Bus waits dawn to dusk is off. |
 | Ride length without coordinates (hours) | `TravelHours` | 6 (0–48) | Used when the stops don't say where they are in the real world. Otherwise the ride takes the real distance at the bus speed. The clock moves forward by the ride. |
 | Fare item | `FareItem` | Base.Money | Full item type the driver takes, for example Base.Money. |
-| Fare amount | `FareCount` | 10 (0–1000) | The fare on lines added by other mods (the four built-in lines have their own fare options). |
+| Base fare | `FareCount` | 10 (0–1000) | The base fare on lines added by other mods (the four built-in lines have their own fare options). A ride costs this plus Fare per km. |
+| Fare per km | `FarePerKm` | 0.05 (0–10) | Added to the base fare for every km of a ride, on lines added by other mods. Rounded to whole fare items. |
 | Local lines | `LocalLines` | on | On, the local lines (Slow Hound, Trailwaze) run between the stops on their route within a map, the hub among them. Off, buses only go to other maps: Doxson Sprint hub to hub, Megabust from its link towns. |
 | Stop size (tiles) | `StopRadius` | 12 (2–50) | How close to a stop you must stand to catch the bus. |
 | Slow Hound line | `SlowHound` | on | Off, this line never calls; its stops show it as not running. |
 | Slow Hound day shift | `SlowHoundOffset` | 0 (0–89) | Days after the first bus day this line starts calling. |
-| Slow Hound: fare | `SlowHoundFare` | 10 (0–1000) | How many of the fare item a Slow Hound ride costs. 0 rides free. |
+| Slow Hound: base fare | `SlowHoundFare` | 2 (0–1000) | What every Slow Hound ride costs before distance, in the fare item. A ride costs this plus Slow Hound: fare per km times its length. |
+| Slow Hound: fare per km | `SlowHoundFarePerKm` | 0.25 (0–10) | Added to the Slow Hound base fare for every km of the ride (the real distance, or the ride length at the bus speed for stops that don't say where they are). Rounded to whole fare items. |
 | Doxson Sprint line | `DoxsonSprint` | on | Off, this line never calls; its stops show it as not running. |
 | Doxson Sprint day shift | `DoxsonSprintOffset` | 2 (0–89) | Days after the first bus day this line starts calling. |
-| Doxson Sprint: fare | `DoxsonSprintFare` | 25 (0–1000) | How many of the fare item a Doxson Sprint ride costs. 0 rides free. |
+| Doxson Sprint: base fare | `DoxsonSprintFare` | 20 (0–1000) | What every Doxson Sprint ride costs before distance, in the fare item. A ride costs this plus Doxson Sprint: fare per km times its length. |
+| Doxson Sprint: fare per km | `DoxsonSprintFarePerKm` | 0.08 (0–10) | Added to the Doxson Sprint base fare for every km of the ride (the real distance, or the ride length at the bus speed for stops that don't say where they are). Rounded to whole fare items. |
 | Megabust line | `Megabust` | on | Off, this line never calls; its stops show it as not running. |
 | Megabust day shift | `MegabustOffset` | 4 (0–89) | Days after the first bus day this line starts calling. |
-| Megabust: fare | `MegabustFare` | 3 (0–1000) | How many of the fare item a Megabust ride costs. 0 rides free. |
+| Megabust: base fare | `MegabustFare` | 10 (0–1000) | What every Megabust ride costs before distance, in the fare item. A ride costs this plus Megabust: fare per km times its length. |
+| Megabust: fare per km | `MegabustFarePerKm` | 0.04 (0–10) | Added to the Megabust base fare for every km of the ride (the real distance, or the ride length at the bus speed for stops that don't say where they are). Rounded to whole fare items. |
 | Trailwaze line | `Trailwaze` | on | Off, this line never calls; its stops show it as not running. |
 | Trailwaze day shift | `TrailwazeOffset` | 6 (0–89) | Days after the first bus day this line starts calling. |
-| Trailwaze: fare | `TrailwazeFare` | 10 (0–1000) | How many of the fare item a Trailwaze ride costs. 0 rides free. |
+| Trailwaze: base fare | `TrailwazeFare` | 3 (0–1000) | What every Trailwaze ride costs before distance, in the fare item. A ride costs this plus Trailwaze: fare per km times its length. |
+| Trailwaze: fare per km | `TrailwazeFarePerKm` | 0.25 (0–10) | Added to the Trailwaze base fare for every km of the ride (the real distance, or the ride length at the bus speed for stops that don't say where they are). Rounded to whole fare items. |
 | Stops for every map | `AutoStops` | on | A map with no bus stops of its own gets one at each of its spawn locations (the towns the new-game screen offers), or one at its centre if it has none. |
 | Bus speed (km/h) | `BusSpeed` | 70 (10–200) | Average speed, stops included. The ride takes the real distance between stops at this speed, and the clock moves forward by that much. |
 | Shortest ride (seconds) | `MinRideSeconds` | 30 (0–300) | The ride screen stays up at least this long, however fast the new map loads. |

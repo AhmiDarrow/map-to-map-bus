@@ -6,18 +6,31 @@ require "MapToMapBus/MapToMapBus_Core"
 
 local M = MapToMapBus
 
-local function takeFare(player, lineId)
-	local itemType, count = M.fare(lineId)
+local function removeOne(inv, itemType)
+	local item = inv:getFirstTypeRecurse(itemType)
+	if not item then return false end
+	local container = item:getContainer()
+	container:DoRemoveItem(item)
+	if isServer() then sendRemoveItemFromContainer(container, item) end
+	return true
+end
+
+-- Take the fare: loose bills first; short of those, the office opens a $100
+-- bundle and the change goes into the rider's inventory as bills.
+local function takeFare(player, lineId, from, to)
+	local itemType, count = M.fare(lineId, from, to)
 	if count <= 0 then return true end
-	local ok = M.countFare(player, lineId)
-	if not ok then return false end
+	if not M.countFare(player, lineId, from, to) then return false end
 	local inv = player:getInventory()
 	for _ = 1, count do
-		local item = inv:getFirstTypeRecurse(itemType)
-		if not item then return false end
-		local container = item:getContainer()
-		container:DoRemoveItem(item)
-		if isServer() then sendRemoveItemFromContainer(container, item) end
+		if not removeOne(inv, itemType) then
+			if itemType ~= "Base.Money" or not removeOne(inv, M.BUNDLE) then return false end
+			for _ = 1, M.BUNDLE_COUNT do
+				local bill = inv:AddItem(itemType)
+				if bill and isServer() then pcall(sendAddItemToContainer, inv, bill) end
+			end
+			if not removeOne(inv, itemType) then return false end
+		end
 	end
 	return true
 end
@@ -97,9 +110,9 @@ local function onClientCommand(module, command, player, args)
 	local dx, dy = player:getX() - from.x, player:getY() - from.y
 	if dx * dx + dy * dy > r * r then return deny(player, "IGUI_MapToMapBus_TooFar", args) end
 	if openTicket(player, args) then return deny(player, "IGUI_MapToMapBus_AlreadyRiding", args) end
-	if not takeFare(player, args.line) then return deny(player, "IGUI_MapToMapBus_NoFare", args) end
+	if not takeFare(player, args.line, from, to) then return deny(player, "IGUI_MapToMapBus_NoFare", args) end
 	nextTicket = nextTicket + 1
-	local item, count = M.fare(args.line)
+	local item, count = M.fare(args.line, from, to)
 	tickets[riderKey(player, args)] = { id = nextTicket, item = item, count = count, at = nowMs() }
 	reply(player, "depart", { from = from.id, to = to.id, line = args.line, playerNum = args.playerNum, ticket = nextTicket })
 end

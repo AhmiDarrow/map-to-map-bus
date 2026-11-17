@@ -101,6 +101,7 @@ final class Scene {
         boolean[][] glass;   // the window panes, per frame (null: none known)
         int[] glassTop, glassBot;
         int[][] sill;   // per frame, per column: the lowest pane row (-1: no glass)
+        int[] seatSill;  // per frame: the side windows' sill (the commonest); glass lower is the door
 
         /** Load a line's sheet and its frame list (bus.txt). Null if either is missing. */
         static BusSprites load(File sheet, File meta) {
@@ -127,6 +128,7 @@ final class Scene {
                     b.glassTop = new int[b.yaws.length];
                     b.glassBot = new int[b.yaws.length];
                     b.sill = new int[b.yaws.length][b.fw];
+                    b.seatSill = new int[b.yaws.length];
                     for (int f = 0; f < b.yaws.length; f++) {
                         int top = b.fh, bot = -1;
                         for (int y = 0; y < b.fh; y++) for (int x = 0; x < b.fw; x++) {
@@ -147,6 +149,9 @@ final class Scene {
                             b.sill[f][x] = -1;
                             for (int y = 0; y < b.fh; y++) if (keep[y * b.fw + x]) b.sill[f][x] = y;
                         }
+                        int[] votes = new int[b.fh];
+                        for (int x = 0; x < b.fw; x++) if (b.sill[f][x] >= 0) votes[b.sill[f][x]]++;
+                        for (int y = 0; y < b.fh; y++) if (votes[y] > votes[b.seatSill[f]]) b.seatSill[f] = y;
                     }
                 }
                 return b;
@@ -854,8 +859,10 @@ final class Scene {
                     // row, shoulders on the bottom two, a 2x2 head above (a tall
                     // one sits a row higher). About half the seats are empty.
                     int rb = bus.sill[best][px] - py;   // rows up from this window's own sill
-                    if (rb == 0) inside = scale(inside, 0.75f);
-                    if (hash(seat * 31 + 7) > 0.5) {
+                    // The door's glass goes lower than the side windows: no seat there, nobody sitting.
+                    boolean door = bus.sill[best][px] > bus.seatSill[best] + 1;
+                    if (rb == 0 && !door) inside = scale(inside, 0.75f);
+                    if (!door && hash(seat * 31 + 7) > 0.5) {
                         int headLo = hash(seat * 13 + 1) > 0.55 ? 3 : 2;
                         boolean head = rb >= headLo && rb <= headLo + 1 && sx >= 2 && sx <= 3;
                         boolean shoulders = rb <= 1 && sx >= 1 && sx <= 4;

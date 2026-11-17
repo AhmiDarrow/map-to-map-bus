@@ -386,8 +386,8 @@ local function rideDetails(from, to, line, fare)
 	return table.concat(parts, " <LINE> ")
 end
 
-local function fareText(lineId)
-	local itemType, count = M.fare(lineId)
+local function fareText(lineId, from, to)
+	local itemType, count = M.fare(lineId, from, to)
 	if count <= 0 then return getText("IGUI_MapToMapBus_Free") end
 	local name = itemType
 	local script = getScriptManager():FindItem(itemType)
@@ -417,8 +417,6 @@ local function fillMenu(playerNum, context, stop)
 		local line = M.lines[lineId]
 		if line and M.lineEnabled(lineId) then
 			any = true
-			local paid = M.countFare(player, lineId)
-			local fare = fareText(lineId)
 			local dests = M.destinations(stop, lineId)
 			if #dests == 0 then
 				local o = sub:addOption(getText("IGUI_MapToMapBus_NoDest", line.name))
@@ -426,7 +424,10 @@ local function fillMenu(playerNum, context, stop)
 			elseif M.isBoarding(lineId) then
 				local maps = M.loadedMaps()
 				for _, dest in ipairs(dests) do
-					local o = sub:addOption(getText("IGUI_MapToMapBus_Ride", line.name, dest.name), player, onRide, stop, dest, lineId)
+					-- Fares go by distance: each ride its own price, in the menu as well.
+					local paid = M.countFare(player, lineId, stop, dest)
+					local fare = fareText(lineId, stop, dest)
+					local o = sub:addOption(getText("IGUI_MapToMapBus_RideFare", line.name, dest.name, fare), player, onRide, stop, dest, lineId)
 					local tip = ISWorldObjectContextMenu.addToolTip()
 					tip.description = rideDetails(stop, dest, line, fare)
 					local blocked
