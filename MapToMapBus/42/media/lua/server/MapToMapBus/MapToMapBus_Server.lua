@@ -46,7 +46,14 @@ local function reply(player, command, args)
 end
 M.reply = reply
 
+local function who(player)
+	local ok, name = pcall(function() return player:getUsername() end)
+	return ok and name or "a player"
+end
+
 local function deny(player, reason, args)
+	print("[MapToMapBus] ticket office: " .. who(player) .. " refused " .. tostring(args and args.line) .. " "
+		.. tostring(args and args.from) .. " -> " .. tostring(args and args.to) .. ": " .. tostring(reason))
 	reply(player, "denied", { reason = reason, playerNum = args and args.playerNum })
 end
 
@@ -88,7 +95,12 @@ local function onTicket(command, player, args)
 	local t = tickets[key]
 	if not t or t.id ~= args.ticket then return end
 	tickets[key] = nil
-	if command == "refund" then giveBack(player, t) end
+	if command == "refund" then
+		giveBack(player, t)
+		print("[MapToMapBus] ticket office: ticket " .. t.id .. " refunded to " .. who(player) .. " (" .. t.count .. " x " .. t.item .. ")")
+	else
+		print("[MapToMapBus] ticket office: ticket " .. t.id .. " used, " .. who(player) .. " got there")
+	end
 end
 
 local function onClientCommand(module, command, player, args)
@@ -114,6 +126,8 @@ local function onClientCommand(module, command, player, args)
 	nextTicket = nextTicket + 1
 	local item, count = M.fare(args.line, from, to)
 	tickets[riderKey(player, args)] = { id = nextTicket, item = item, count = count, at = nowMs() }
+	print("[MapToMapBus] ticket office: ticket " .. nextTicket .. " to " .. who(player) .. ", " .. args.line .. " "
+		.. from.id .. " -> " .. to.id .. ", fare " .. count .. " x " .. item)
 	reply(player, "depart", { from = from.id, to = to.id, line = args.line, playerNum = args.playerNum, ticket = nextTicket })
 end
 
@@ -145,7 +159,12 @@ local function news()
 		end
 	end
 end
+local newsError
 Events.EveryOneMinute.Add(function()
 	local ok, err = pcall(news)
-	if not ok then print("[MapToMapBus] bus news: " .. tostring(err)) end
+	-- An error once, not every minute.
+	if not ok and tostring(err) ~= newsError then
+		newsError = tostring(err)
+		print("[MapToMapBus] bus news: " .. newsError)
+	end
 end)

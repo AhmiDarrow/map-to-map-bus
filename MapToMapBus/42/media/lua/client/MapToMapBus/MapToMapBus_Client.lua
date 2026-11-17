@@ -116,11 +116,14 @@ end
 -- rider, but ones already close (the horn draws them to the stop) would still
 -- crowd round and pin them. So every zombie near the rider drops its target
 -- and stands idle until the grace is over; then they are let go.
-local CALM_RADIUS = 18
+local function calmRadius()
+	return math.max(0, tonumber(M.option("GraceCalmRadius", 18)) or 18)
+end
 
 local function calm(p)
 	local list = getCell():getZombieList()
 	local px, py = p:getX(), p:getY()
+	local CALM_RADIUS = calmRadius()
 	for i = 0, list:size() - 1 do
 		local zed = list:get(i)
 		if zed and not zed:isDead() and math.abs(zed:getX() - px) < CALM_RADIUS and math.abs(zed:getY() - py) < CALM_RADIUS
@@ -160,10 +163,13 @@ end
 -- After a ride the rider stays unseen and unhurt a little longer (sandbox
 -- Arrival grace), to get their bearings before the dead notice them.
 local function startGrace(p)
-	local secs = tonumber(M.option("ArrivalGraceSeconds", 15)) or 10
+	local secs = tonumber(M.option("ArrivalGraceSeconds", 15)) or 15
 	local now = nowMs()
 	if secs <= 0 or not now then return stopTrip(p) end
-	trip.phase, trip.t, trip.graceEnd, trip.calmed = "grace", 0, now + secs * 1000, {}
+	-- Keep the zombies already calmed while the screen was up: release() must
+	-- give each one back its own state, or it would stand idle for good.
+	trip.phase, trip.t, trip.graceEnd = "grace", 0, now + secs * 1000
+	trip.calmed = trip.calmed or {}
 	calm(p)
 	HaloTextHelper.addGoodText(p, getText("IGUI_MapToMapBus_Grace", secs))
 end
@@ -201,21 +207,25 @@ local function tick()
 	elseif trip.phase == "grace" then
 		local now = nowMs()
 		if trip.t % 10 == 0 then calm(p) end
-		if not now or now >= trip.graceEnd or trip.t > 60 * 120 then
+		if not now or now >= trip.graceEnd then
 			HaloTextHelper.addBadText(p, getText("IGUI_MapToMapBus_GraceOver"))
 			stopTrip(p)
 		end
 	elseif trip.phase == "board" then
 		-- The Java screen fades itself in over 0.6 s; the Lua overlay reports its own alpha.
-		local covered = (trip.overlay and trip.overlay.alpha >= 1) or (not trip.overlay and trip.t >= 40)
-		if covered then trip.phase, trip.t = trip.mount and "mounting" or "teleport", 0 end
+		trip.boardAt = trip.boardAt or nowMs() or 0
+		local covered = (trip.overlay and trip.overlay.alpha >= 1)
+			or (not trip.overlay and (nowMs() or 0) - trip.boardAt >= 700)
+		if covered then
+			trip.phase, trip.t, trip.mountAt = trip.mount and "mounting" or "teleport", 0, nowMs() or 0
+		end
 	elseif trip.phase == "mounting" then
 		local state = MapToMapBusJava.mountState()
 		if state == "parsed" then
 			local err = MapToMapBusJava.mountCommit()
 			if err ~= "" then return finish(p, false, err) end
 			trip.phase, trip.t = "teleport", 0
-		elseif string.sub(state, 1, 5) == "error" or trip.t > 60 * 60 * 5 then
+		elseif string.sub(state, 1, 5) == "error" or (nowMs() or 0) - (trip.mountAt or 0) > 20 * 60 * 1000 then
 			print("[MapToMapBus] mount failed: " .. tostring(state))
 			return finish(p, false, "IGUI_MapToMapBus_AddFailed")
 		end
@@ -286,6 +296,7 @@ onTick = function()
 			pcall(function() HaloTextHelper.addBadText(p, getText("IGUI_MapToMapBus_AddFailed")) end)
 		end
 		if trip.java then pcall(function() MapToMapBusJava.arrived(not trip.ok) end) end
+		if trip.overlay then trip.overlay.target = 0 end
 		stopTrip(p)
 	end
 end
@@ -313,6 +324,12 @@ local function depart(player, stop, line, from, ticket)
 	Events.OnTick.Add(onTick)
 	if java then
 		-- The ride screen gets its words now, in the player's language.
+		if MapToMapBusJava.rideWords then
+			pcall(MapToMapBusJava.rideWords, getText("IGUI_MapToMapBus_RS_Now"), getText("IGUI_MapToMapBus_RS_Riding"),
+				getText("IGUI_MapToMapBus_RS_To"), getText("IGUI_MapToMapBus_RS_Boarding"), getText("IGUI_MapToMapBus_RS_Road"),
+				getText("IGUI_MapToMapBus_RS_Pulling"), getText("IGUI_MapToMapBus_RS_Back"), getText("IGUI_MapToMapBus_RS_LeftH"),
+				getText("IGUI_MapToMapBus_RS_LeftM"))
+		end
 		local fromName = from and mapTitle(from.map, from.name) or ""
 		MapToMapBusJava.rideBegin(line.id, line.name, line.motto or "", fromName, mapTitle(stop.map, stop.name),
 			stop.name, getGameTime():getTimeOfDay(), trip.hours, tonumber(M.option("MinRideSeconds", 30)) or 30)
@@ -341,7 +358,13 @@ local function onServerCommand(module, command, args)
 	if not player then return end
 	if command == "depart" then
 		local stop, line = M.stops[args.to], M.lines[args.line]
-		if stop and line then depart(player, stop, line, M.stops[args.from], args.ticket) end
+		if stop and line then
+			depart(player, stop, line, M.stops[args.from], args.ticket)
+		else
+			print("[MapToMapBus] ticket " .. tostring(args.ticket) .. " for an unknown stop or line ("
+				.. tostring(args.to) .. ", " .. tostring(args.line) .. "): refunded")
+			sendClientCommand(player, M.MOD_ID, "refund", { ticket = args.ticket, playerNum = player:getPlayerNum() })
+		end
 	elseif command == "denied" then
 		HaloTextHelper.addBadText(player, getText(args.reason or "IGUI_MapToMapBus_NoRoute"))
 	end
@@ -362,13 +385,15 @@ end
 -- What a ride is, for its tooltip: the line's motto and route, the fare, the
 -- distance and time on the road, and when it gets in.
 local function rideDetails(from, to, line, fare)
-	local out = { line.motto ~= "" and line.motto or nil, getText("IGUI_MapToMapBus_Route_" .. (line.kind or "any")),
-		getText("IGUI_MapToMapBus_Fare", fare) }
+	local out = {}
+	if line.motto and line.motto ~= "" then table.insert(out, line.motto) end
+	table.insert(out, getText("IGUI_MapToMapBus_Route_" .. (line.kind or "any")))
+	table.insert(out, getText("IGUI_MapToMapBus_Fare", fare))
 	local hours = M.tripHours(from, to)
 	local km = M.distanceKm(from, to)
 	table.insert(out, km and getText("IGUI_MapToMapBus_Trip", string.format("%.0f", km), string.format("%.1f", hours))
 		or getText("IGUI_MapToMapBus_TripHours", string.format("%.1f", hours)))
-	if M.option("AdvanceClock", true) == false then
+	if M.option("AdvanceClock", true) == false or isClient() then
 		table.insert(out, getText("IGUI_MapToMapBus_NoClock"))
 	else
 		local at = M.hour() + hours
@@ -379,7 +404,7 @@ local function rideDetails(from, to, line, fare)
 		elseif days > 1 then when = when .. getText("IGUI_MapToMapBus_LaterDay", days) end
 		table.insert(out, getText("IGUI_MapToMapBus_ArrivesAt", when))
 	end
-	local grace = tonumber(M.option("ArrivalGraceSeconds", 15)) or 10
+	local grace = tonumber(M.option("ArrivalGraceSeconds", 15)) or 15
 	if grace > 0 then table.insert(out, getText("IGUI_MapToMapBus_GraceNote", grace)) end
 	local parts = {}
 	for _, s in ipairs(out) do if s then table.insert(parts, s) end end
@@ -451,7 +476,7 @@ local function fillMenu(playerNum, context, stop)
 					local inDays = day - M.dayIndex()
 					text = getText("IGUI_MapToMapBus_Next", line.name, inDays == 0 and getText("IGUI_MapToMapBus_Today")
 						or inDays == 1 and getText("IGUI_MapToMapBus_Tomorrow")
-						or getText("IGUI_MapToMapBus_InDays", inDays), hourText(tonumber(M.option("ArrivalHour", 9)) or 9))
+						or getText("IGUI_MapToMapBus_InDays", inDays), hourText(math.floor(select(2, M.schedule()))))
 				else
 					text = getText("IGUI_MapToMapBus_NoService", line.name)
 				end
@@ -521,11 +546,19 @@ function M.openStopMenu(playerNum, stop)
 	local context = ISContextMenu.get(playerNum, x, y)
 	fillMenu(playerNum, context, stop)
 	if context.numOptions <= 1 then context:setVisible(false) return false end
+	if JoypadState and JoypadState.players[playerNum + 1] then
+		pcall(function()
+			context.mouseOver = 1
+			setJoypadFocus(playerNum, context)
+		end)
+	end
 	return true
 end
 
 Events.OnKeyPressed.Add(function(key)
-	if key ~= getCore():getKey("Interact") then return end
+	local ok, isInteract = pcall(function() return getCore():isKey(KeybindId.INTERACT, key) end)
+	if not ok then isInteract = key == getCore():getKey("Interact") end
+	if not isInteract then return end
 	for i = 0, getNumActivePlayers() - 1 do
 		local p = getSpecificPlayer(i)
 		if p and not p:isDead() and not p:getVehicle() and not trip then

@@ -143,6 +143,17 @@ def test_booth_and_bus():
     h.check((e("HORNS") or 0) == 1, "it sounds its horn once")
     lua.execute("fire('EveryOneMinute'); fire('OnTick')")
     h.check(e("#VEHICLES") == 1 and e("HORNS") == 1, "a minute later nothing changes")
+    # Its ground unloads and loads again: the old object is gone, the same bus
+    # loads as a new one. It stays (it isn't a stale bus from an old save).
+    lua.execute("""OLD = VEHICLES[1]; OLD.removed = true; table.remove(VEHICLES, 1)
+        local sq = getCell():getGridSquare(OLD.x, OLD.y, 0)
+        local md = OLD.md
+        V2 = addVehicleDebug('Base.M2M_Bus', IsoDirections.E, 0, sq)
+        V2.md.MapToMapBus, V2.md.MapToMapBusLine = md.MapToMapBus, md.MapToMapBusLine
+        fire('OnTick')""")
+    h.check(e("#VEHICLES") == 1 and not e("V2.removed"), "a bus that loads again with its ground isn't taken away")
+    lua.execute("fire('EveryOneMinute'); fire('OnTick')")
+    h.check(e("#VEHICLES") == 1, "and no second bus is parked beside it")
     lua.execute("setClock(9, 1, 13); fire('EveryOneMinute')")
     h.check(e("#VEHICLES") == 0 and e("countOurs()") == 6, "when the window closes the bus is gone, the booth stays")
     h.check(e("ModData.getOrCreate('MapToMapBus').buses.tv_depot") is None, "and the save forgets it")

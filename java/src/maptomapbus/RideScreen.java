@@ -241,6 +241,28 @@ public final class RideScreen {
         renderTex.invoke(spriteRenderer, tex, 0f, 0f, (float) sw, (float) sh, 1f, 1f, 1f, alpha, null);
     }
 
+    // The screen's words, in the player's language (IG_UI.json, set from Lua by
+    // Api.rideWords); %1 and %2 are filled in. English until then.
+    static volatile String[] words = {
+        "NOW BOARDING", "Riding the %1", "To %1", "Boarding at %1", "On the road to %1", "Pulling into %1",
+        "The bus turned back", "%1 h %2 min to go", "%1 min to go",
+    };
+    static final int W_NOW = 0, W_RIDING = 1, W_TO = 2, W_BOARDING = 3, W_ROAD = 4, W_PULLING = 5, W_BACK = 6,
+            W_LEFT_H = 7, W_LEFT_M = 8;
+
+    static void setWords(String[] w) {
+        if (w == null || w.length != words.length) return;
+        String[] next = words.clone();
+        for (int i = 0; i < w.length; i++) if (w[i] != null && !w[i].isEmpty()) next[i] = w[i];
+        words = next;
+    }
+
+    private static String word(int i, Object... args) {
+        String s = words[i];
+        for (int k = 0; k < args.length; k++) s = s.replace("%" + (k + 1), String.valueOf(args[k]));
+        return s;
+    }
+
     private static void hud(int sw, int sh, float a) {
         if (font == null) return;
         int u = Math.max(1, sh / 270);           // 4 at 1080p
@@ -248,12 +270,12 @@ public final class RideScreen {
         PixelFont.Sink sink = RideScreen::rect;
         int y = margin;
         int kpx = Math.max(1, u * 3 / 4);
-        font.draw(sink, "NOW BOARDING", margin, y, kpx, 0xa8a8a0, a, false, true);
+        font.draw(sink, word(W_NOW), margin, y, kpx, 0xa8a8a0, a, false, true);
         y += 8 * kpx + 2 * u;
         int tpx = Math.max(2, u * 3 / 2);
-        font.draw(sink, "Riding the " + lineName, margin, y, tpx, 0xb5241f, a, true, true);
+        font.draw(sink, word(W_RIDING, lineName), margin, y, tpx, 0xb5241f, a, true, true);
         y += 9 * tpx;
-        font.draw(sink, "To " + dest, margin, y, u, 0xe6e6df, a, false, true);
+        font.draw(sink, word(W_TO, dest), margin, y, u, 0xe6e6df, a, false, true);
 
         shown += (travel() - shown) * 0.15f;
         int barW = sw * 46 / 100, barH = Math.max(2, u * 2);
@@ -266,18 +288,18 @@ public final class RideScreen {
     }
 
     static String stageText() {
-        if (failed) return "The bus turned back";
+        if (failed) return word(W_BACK);
         // The note (the stop being made safe) only once the ride's time is up and
         // the screen is held for it; until then the usual stages and time to go.
         if (note != null && System.currentTimeMillis() - startMs >= minMs) return note;
         float t = travel();
-        if (t < 0.08f) return "Boarding at " + from;
-        if (t >= 0.97f) return "Pulling into " + stop;
-        if (!endRequested) return "On the road to " + dest;
+        if (t < 0.08f) return word(W_BOARDING, from);
+        if (t >= 0.97f) return word(W_PULLING, stop);
+        if (!endRequested) return word(W_ROAD, dest);
         double left = tripHours * (1 - t);
         int h = (int) left, m = (int) Math.round((left - h) * 60);
         if (m == 60) { h++; m = 0; }
-        return "On the road to " + dest + "  " + (h > 0 ? h + " h " : "") + m + " min to go";
+        return word(W_ROAD, dest) + "  " + (h > 0 ? word(W_LEFT_H, h, m) : word(W_LEFT_M, m));
     }
 
     private static String nz(String s) { return s == null ? "" : s; }

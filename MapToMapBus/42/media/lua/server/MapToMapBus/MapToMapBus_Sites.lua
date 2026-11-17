@@ -28,6 +28,13 @@ local function searches()
 end
 local NEAR = 70        -- a player this close loads the stop's ground
 
+local function logOnce(stop, key, text)
+	stop.logged = stop.logged or {}
+	if stop.logged[key] then return end
+	stop.logged[key] = true
+	print("[MapToMapBus] " .. text)
+end
+
 local function isOurs(obj)
 	local sprite = obj:getSprite()
 	local name = sprite and sprite:getName()
@@ -171,7 +178,7 @@ local function fixedSite(stop)
 			local bay = bayHas(L, dx, dy)
 			if not openGround(sq, z, bay) then
 				if sq and not bay and sq:getMovingObjects():size() > 0 and openGround(sq, z, true) then return nil, "wait" end
-				print("MapToMapBus: the registered booth spot for " .. stop.id .. " is blocked at "
+				print("[MapToMapBus] the registered booth spot for " .. stop.id .. " is blocked at "
 					.. (b.x + dx) .. "," .. (b.y + dy) .. "; looking nearby instead")
 				return nil
 			end
@@ -194,7 +201,12 @@ local function fixedSite(stop)
 			end
 		end
 	end
-	for v in pairs(wrecks) do pcall(function() v:permanentlyRemove() end) end
+	for v in pairs(wrecks) do
+		local name = "a car"
+		pcall(function() name = v:getScriptName() end)
+		print("[MapToMapBus] cleared " .. tostring(name) .. " (an untouched wreck) from the bus bay at " .. stop.id)
+		pcall(function() v:permanentlyRemove() end)
+	end
 	return { x = b.x, y = b.y, z = z, f = b.f }
 end
 
@@ -271,15 +283,22 @@ local function buildBooth(stop)
 		end
 	end
 	if not site then
-		if why ~= "wait" then stop.noBooth = true end
+		if why ~= "wait" then
+			stop.noBooth = true
+			print("[MapToMapBus] no open ground for a booth near " .. stop.id .. " (" .. stop.x0 .. "," .. stop.y0
+				.. "); it is served anywhere within Stop size of its spot, with no parked bus")
+		end
 		return
 	end
-	if not getSprite(M.Tiles.booth[site.f].parts[1][3]) then return end -- tiles not loaded
+	if not getSprite(M.Tiles.booth[site.f].parts[1][3]) then
+		logOnce(stop, "tiles", "the booth tiles (MapToMapBus.pack) aren't loaded: no booth at " .. stop.id)
+		return
+	end
 	place(M.Tiles.booth[site.f], site.x, site.y, site.z, stop.id)
 	M.siteData().booths[stop.id] = site
 	M.applyBooth(stop, site)
 	if isServer() then ModData.transmit("MapToMapBus") end
-	print("MapToMapBus: booth for " .. stop.id .. " at " .. site.x .. "," .. site.y .. " facing " .. site.f)
+	print("[MapToMapBus] booth for " .. stop.id .. " at " .. site.x .. "," .. site.y .. " facing " .. site.f)
 end
 
 
@@ -335,6 +354,7 @@ local function removeBus(v)
 	if not v then return end
 	local id = v:getModData().MapToMapBus
 	if id and M.parkedBuses[id] == v then M.parkedBuses[id] = nil end
+	print("[MapToMapBus] bus at " .. tostring(id) .. " leaves")
 	pcall(function() v:permanentlyRemove() end)
 end
 
@@ -347,7 +367,7 @@ local function spawnBus(stop, lineId, cx, cy, z, facing)
 	local ok, v = pcall(addVehicleDebug, M.BUS_SCRIPT, dir, M.BUS_SKINS[lineId] or 0, sq)
 	spawning = false
 	if not ok or not v or v:getId() == -1 then
-		print("MapToMapBus: the bus for " .. stop.id .. " couldn't be put in its bay")
+		print("[MapToMapBus] the bus for " .. stop.id .. " couldn't be put in its bay")
 		return nil
 	end
 	local md = v:getModData()
@@ -359,6 +379,7 @@ local function spawnBus(stop, lineId, cx, cy, z, facing)
 		v:setAngles(0, yaw, 0)
 	end)
 	pcall(function() v:setRust(0) end)
+	print("[MapToMapBus] " .. lineId .. " bus parked at " .. stop.id)
 	return v
 end
 
@@ -374,7 +395,13 @@ Events.OnTick.Add(function()
 	for _, v in ipairs(list) do
 		local id = v:getModData().MapToMapBus
 		local parked = id and ModData.exists("MapToMapBus") and M.siteData().buses[id]
-		if not parked or parked.line ~= v:getModData().MapToMapBusLine or (M.parkedBuses[id] and M.parkedBuses[id] ~= v) then
+		local known = id and M.parkedBuses[id]
+		if known and known ~= v then
+			local gone = true
+			pcall(function() gone = known:isRemovedFromWorld() end)
+			if gone then known = nil end
+		end
+		if not parked or parked.line ~= v:getModData().MapToMapBusLine or (known and known ~= v) then
 			removeBus(v)
 		else
 			M.parkedBuses[id] = v   -- a bus from the save, still in: this is its vehicle
@@ -455,11 +482,11 @@ end
 local function updateStop(stop, minute)
 	if not stop.booth and not stop.noBooth and M.option("Booths", true) ~= false then
 		local ok, err = pcall(buildBooth, stop)
-		if not ok then stop.noBooth = true; print("MapToMapBus: booth for " .. stop.id .. " failed: " .. tostring(err)) end
+		if not ok then stop.noBooth = true; logOnce(stop, "booth", "booth for " .. stop.id .. " failed: " .. tostring(err)) end
 	end
 	if stop.booth then
 		local ok, err = pcall(updateBus, stop, minute)
-		if not ok then print("MapToMapBus: bus at " .. stop.id .. " failed: " .. tostring(err)) end
+		if not ok then logOnce(stop, "bus", "bus at " .. stop.id .. " failed: " .. tostring(err)) end
 	end
 end
 

@@ -64,6 +64,17 @@ public final class Api {
         RideScreen.steer(dir);
     }
 
+    /**
+     * The ride screen's words in the player's language, in this order: now
+     * boarding, riding the %1, to %1, boarding at %1, on the road to %1, pulling
+     * into %1, the bus turned back, %1 h %2 min to go, %1 min to go.
+     */
+    public static void rideWords(String nowBoarding, String riding, String to, String boardingAt, String onTheRoad,
+                                 String pullingInto, String turnedBack, String hoursLeft, String minutesLeft) {
+        RideScreen.setWords(new String[] {nowBoarding, riding, to, boardingAt, onTheRoad, pullingInto, turnedBack,
+                hoursLeft, minutesLeft});
+    }
+
     /** A line on the ride screen in place of the trip stage (arriving: "securing the bus stop"); "" clears it. */
     public static void rideNote(String text) {
         RideScreen.note(text);

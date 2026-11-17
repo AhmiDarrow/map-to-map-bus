@@ -11,7 +11,7 @@ A Project Zomboid Build 42 mod (id `MapToMapBus`) that runs scheduled buses betw
 1. Every town's bus stop gets a **booth**: a ticket kiosk and shelter, on the roadside.
 2. Each of the four **lines** calls on its own day of the week, and its bus waits beside the booth from dawn to dusk, time enough to get across town to it. All of it is sandbox options.
 3. Right-click the booth or the bus, read the **timetable**, pick a ride and pay the fare.
-4. The **ride screen** plays for at least 30 seconds while the destination loads. You step off at the other booth; the clock has moved on by the trip's length; and for 10 seconds the dead haven't noticed you yet.
+4. The **ride screen** plays for at least 30 seconds while the destination loads. You step off at the other booth; the clock has moved on by the trip's length; and for 15 seconds (Arrival grace) the dead haven't noticed you yet.
 
 ## The booth and the bus
 
@@ -51,7 +51,7 @@ Right-click the booth or the bus, or press the interact key beside it: **Bus sto
   - the lines calling here, with each one's route, next bus, how often it runs, fare, and where it goes from this stop (stops on other maps are marked)
   - every line's whole route
   - the latest bus news
-- **While a line's bus is in:** **Ride the <line> to <stop>**, one entry for each stop on its route. Each ride's tooltip says:
+- **While a line's bus is in:** **<line> to <stop> (fare)**, one entry for each stop on its route, with that ride's own price. Each ride's tooltip says:
   - the route and the fare
   - the distance and the hours on the road
   - when it gets in, e.g. "about 19:40 the next day"
@@ -68,7 +68,7 @@ On arrival:
 - **Where you land:** on the booth's kerb at the destination.
 - **The clock:** it moves forward by the trip. That's the real distance between the towns at 70 km/h, plus half an hour at stops.
 - **You:** you take the hunger, thirst, tiredness and boredom of those hours.
-- **Arrival grace:** for 10 seconds zombies don't notice you and nothing can hurt you, enough to get your bearings.
+- **Arrival grace:** for 15 seconds zombies don't notice you and nothing can hurt you, and zombies within 18 tiles stand idle, enough to get your bearings (both are options).
 
 ## Stops
 
@@ -123,12 +123,12 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Bus waits dawn to dusk | `DawnToDusk` | on | On, the bus pulls in at dawn and leaves at dusk (they move with the seasons), so there is time to get across a town to the stop. Off, it uses Arrival hour and Hours at the stop. |
 | Arrival hour | `ArrivalHour` | 6 (0–23) | Hour of the day (0-23) the bus pulls in, when Bus waits dawn to dusk is off. |
 | Hours at the stop | `WaitHours` | 14 (1–24) | How long the bus waits before it leaves without you, when Bus waits dawn to dusk is off. |
-| Ride length without coordinates (hours) | `TravelHours` | 6 (0–48) | Used when the stops don't say where they are in the real world. Otherwise the ride takes the real distance at the bus speed. The clock moves forward by the ride. |
+| Ride length without coordinates (hours) | `TravelHours` | 6 (0–48) | For a ride to another map when either stop doesn't say where it is in the real world. Within one map, a tile counts as a metre. Otherwise the ride takes the real distance at the bus speed. |
 | Fare item | `FareItem` | Base.Money | Full item type the driver takes, for example Base.Money. |
-| Base fare | `FareCount` | 10 (0–1000) | The base fare on lines added by other mods (the four built-in lines have their own fare options). A ride costs this plus Fare per km. |
-| Fare per km | `FarePerKm` | 0.05 (0–10) | Added to the base fare for every km of a ride, on lines added by other mods. Rounded to whole fare items. |
+| Base fare | `FareCount` | 10 (0–1000) | The base fare on lines added by other mods that don't set their own (the four built-in lines have their own fare options). A ride costs this plus Fare per km. |
+| Fare per km | `FarePerKm` | 0.05 (0–10) | Added to the base fare for every km of a ride, on lines added by other mods that don't set their own. Rounded to whole fare items. |
 | Local lines | `LocalLines` | on | On, the local lines (Slow Hound, Trailwaze) run between the stops on their route within a map, the hub among them. Off, buses only go to other maps: Doxson Sprint hub to hub, Megabust from its link towns. |
-| Stop size (tiles) | `StopRadius` | 12 (2–50) | How close to a stop you must stand to catch the bus. |
+| Stop size (tiles) | `StopRadius` | 12 (2–50) | For stops with no booth: how close to the stop you must stand to catch the bus. At a booth, right-click the booth or the bus, or press the interact key beside them. |
 | Slow Hound line | `SlowHound` | on | Off, this line never calls; its stops show it as not running. |
 | Slow Hound day shift | `SlowHoundOffset` | 0 (0–89) | Days after the first bus day this line starts calling. |
 | Slow Hound: base fare | `SlowHoundFare` | 2 (0–1000) | What every Slow Hound ride costs before distance, in the fare item. A ride costs this plus Slow Hound: fare per km times its length. |
@@ -146,16 +146,17 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Trailwaze: base fare | `TrailwazeFare` | 3 (0–1000) | What every Trailwaze ride costs before distance, in the fare item. A ride costs this plus Trailwaze: fare per km times its length. |
 | Trailwaze: fare per km | `TrailwazeFarePerKm` | 0.25 (0–10) | Added to the Trailwaze base fare for every km of the ride (the real distance, or the ride length at the bus speed for stops that don't say where they are). Rounded to whole fare items. |
 | Stops for every map | `AutoStops` | on | A map with no bus stops of its own gets one at each of its spawn locations (the towns the new-game screen offers), or one at its centre if it has none. |
-| Bus speed (km/h) | `BusSpeed` | 70 (10–200) | Average speed, stops included. The ride takes the real distance between stops at this speed, and the clock moves forward by that much. |
+| Bus speed (km/h) | `BusSpeed` | 70 (10–200) | Driving speed. A ride takes the distance between stops at this speed, plus Time at stops, and the clock moves forward by that much. |
 | Shortest ride (seconds) | `MinRideSeconds` | 30 (0–300) | The ride screen stays up at least this long, however fast the new map loads. |
 | Arrival grace (seconds) | `ArrivalGraceSeconds` | 15 (0–60) | After a ride, for this long zombies don't notice the rider, nothing can hurt them, and zombies close by let go and stand idle, so the rider can walk away from the stop. 0 turns it off. |
+| Grace: calm zombies within (tiles) | `GraceCalmRadius` | 18 (0–60) | During the arrival grace, zombies this close to the rider drop their target and stand idle until it ends. 0 calms none. |
 | Time at stops (hours) | `StopHours` | 0.5 (0–12) | Added to every trip's driving time (distance at the bus speed) for stops along the way. |
-| Rides take time | `AdvanceClock` | on | On, the clock moves forward by the trip's length when you arrive. Off, you arrive at the hour you left. |
-| Ride toll (percent of a day's rate) | `RideToll` | 100 (0–300) | How much hunger, thirst, tiredness and boredom the hours on the bus cost you. 100 is an ordinary day's rate, 0 none. |
-| Bus stop booths | `Booths` | on | Builds a ticket booth at each stop the first time a player comes near. Off, stops are served within their radius. Booths already built stay. |
-| Booth search (tiles) | `BoothSearchTiles` | 40 (8–80) | How far from a stop's point a booth may go, for stops with no booth spot of their own. |
-| Bus parks at the stop | `ParkedBus` | on | While a line's bus is in, it stands beside the booth. |
-| Bus horn | `BusHorn` | on | The bus sounds its horn when it pulls in. |
+| Rides take time | `AdvanceClock` | on | On, the clock moves forward by the trip's length when you arrive (single player only: on a server the clock is shared, so it doesn't move for one rider). Off, you arrive at the hour you left. |
+| Ride toll (percent of a day's rate) | `RideToll` | 100 (0–300) | How much hunger, thirst, tiredness and boredom the hours on the bus cost you, also on a server where the clock doesn't move. 100 is an ordinary day's rate, 0 none. |
+| Bus stop booths | `Booths` | on | Builds a ticket booth at each stop the first time a player comes within 70 tiles, clearing grass and bushes where it goes. Off, stops are served within Stop size of their spot and no bus parks or sounds its horn. Booths already built stay. |
+| Booth search (tiles) | `BoothSearchTiles` | 40 (8–80) | How far from a stop's point a booth may go, for stops with no booth spot of their own. Capped at what is loaded round a player standing at the stop (about 44 tiles in single player). |
+| Bus parks at the stop | `ParkedBus` | on | While a line's bus is in, it stands beside the booth (it waits for its bay to clear of cars, zombies and people, and appears once a player is within 70 tiles). Off, no parked bus and no horn. |
+| Bus horn | `BusHorn` | on | The parked bus sounds its horn when it pulls in (needs Bus parks at the stop). |
 | Horn draws zombies (tiles) | `HornZombieRadius` | 30 (0–150) | How far away zombies hear the horn. 0: they don't. |
 | Say when the bus is in | `Announce` | on | A message over your head when a bus pulls in at the stop you're at. |
 | Bus news | `BusNews` | on | When a line's bus pulls in, every player is told, wherever they are (on a server, everyone online). |
@@ -165,9 +166,21 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 - **The ticket office is the server:** it checks the timetable, takes the fare, issues a ticket, and gives the fare back if a ride fails. One open ticket per rider.
 - **Booths and buses:** they live in the server's save and are sent to players when they change.
 - **Adding a map mid-game:** single player only. On a server, the admin enables the maps.
+- **The clock:** shared on a server, so it doesn't jump for one rider; the hours on the bus still cost hunger, thirst and tiredness (Ride toll). The ride's tooltip says so.
+- **Tickets:** one open ticket per rider. A rider who disconnects mid-ride keeps theirs open (and can't buy another) until it lapses after an hour; a server restart in between loses the refund.
+- **Logs:** the server prints a `[MapToMapBus]` line for each ticket sold, refused, refunded or used, each booth placed, each bus parked or gone, and each wreck cleared from a bay.
+
+## Good to know
+
+- **Booths and buses appear near players:** a stop's booth is built, and its bus parks, once a player is within 70 tiles of it. Bus news goes out when the bus is due, wherever the players are.
+- **A booth clears its ground:** grass and bushes where it stands go, and a wreck the map left in the bus bay is removed. A car anyone has driven or moved stays, and the bus waits for it to leave.
+- **The bus waits for its bay:** a car, a zombie or a person standing in the bay keeps the bus from parking until they move.
+- **No booth room:** a stop with no open ground near it has no booth and no parked bus; it is served anywhere within Stop size of its spot.
 
 ## Limits
 
+- **Ride screen lettering:** its pixel font has Latin letters only; other scripts (Cyrillic, Greek, CJK) in a stop or map name show as `?` there. Menus and tooltips use the game's own font.
+- **Dedicated servers:** the ride moves the rider and keeps them safe from their own client. This is tested in single player; a server with strict anti-cheat may flag the jump.
 - **Overlapping maps:** a map whose cells overlap a loaded map can't be added; the stop says so.
 - **The world grid:** it's sized at load to fit every enabled map. This is one-time, and the explored world map is kept. A map enabled after a save was last loaded needs one load of that save before the bus can reach it.
 
