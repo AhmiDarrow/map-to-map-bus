@@ -5,16 +5,31 @@
 The sections after this one are the history: first a reload-based design, then the measurements that led to the live mount.
 
 - **At load (`Bounds`, `PatchCreateStep1`).** The world grid is widened to cover every enabled map's cells. Native pathfinding, zombie population and physics are sized from it once, so a map added later already has slots. `VisitedFix` rewrites `map_visited.bin` for the new bounds and keeps explored areas.
-- **The ride (Lua `MapToMapBus_Client`).** The server checks the timetable, the distance to the stop and the fare, then replies `depart`. The client puts up `RideScreen` and keeps the rider a ghost with god mode. A destination that isn't loaded is mounted:
-  - `LiveMount.start` parses its lot headers into a scratch grid on worker threads, using the game's own `MetaGridLoaderThread.loadCell`.
-  - `LiveMount.commit` runs on the game thread while chunk streaming waits (`PatchChunkLoad`). It registers the lot files, merges the cells, adds buildings and rooms, adds the map to the save's map list, and imports zones. On a live mount that includes the kinds vanilla only registers at load.
-  - A failed commit is taken back.
+- **Routes (Lua `MapToMapBus_Core`).** Lines have a kind: `express` (hub to hub, between maps; every stop with `hub = true` is on it), `local` (within a map, between the stops listing it), `link` (between maps, the stops listing it), `any` (mods' lines). `routes(from, to, line)` is the one rule `destinations` and `canRide` share. Automatic stops get the same shape (`addAutoStops`).
+- **Booths and the parked bus (server `MapToMapBus_Sites`).** Every in-game minute, for stops near a player:
+  - A stop with no booth gets one: at its registered spot (checked again, wrecks in the bay cleared, a used car waited for), else from a search of the loaded ground (booth off the road, bay on a street, curb preferred).
+  - The stop moves to the booth's kerb.
+  - The due line's bus is placed or taken away.
+  - All of it is recorded in global ModData, which is sent to clients on change.
+  - Tiles come from `tools/make_tiles.py`.
+- **The ticket office (server `MapToMapBus_Server`).**
+  - It checks the route, the timetable and the distance to the stop, then takes the line's fare and issues a ticket.
+  - The client closes the ticket at the end of the ride, or asks for a refund once if the ride failed.
+  - A second ticket is refused while one is open.
+  - Bus news is broadcast when a line's bus pulls in.
+- **The ride (client `MapToMapBus_Client`).** The client puts up `RideScreen` and keeps the rider a ghost with god mode. A destination that isn't loaded is mounted:
+  - `LiveMount.start` parses its lot headers into a scratch grid on worker threads, using the game's own `MetaGridLoaderThread.loadCell`. `ZoneFile` reads its `objects.lua` on another worker. `prepareRooms` then indexes the new cells' rooms into their chunks, still off the game thread.
+  - `LiveMount.commit` runs on the game thread while chunk streaming waits (`PatchChunkLoad`). It registers the lot files, puts the cells in the grid, adds the buildings, adds the map to the save's map list, and runs `processZones`. There `ZoneImport` registers the preread zones directly, including the kinds vanilla registers only at load, plus room tones, spawn origins and street nav zones. It also drops duplicate parking stalls in one pass.
+  - A failed commit is taken back, and preread data is dropped (generation counters guard every worker).
   - Zombie density goes to the native population code on a background thread.
-- **Arrival.** Teleport, landing on open ground, ride cost, `Clock.advance` by the trip's hours. The rider stays protected until the screen is down (`Api.screenUp`). The screen stays at least the sandbox minimum and fades at once after a failure.
+- **Arrival.**
+  - Teleport, landing on the booth's kerb.
+  - The ride toll, and `Clock.advance` by the trip's hours (both sandbox options).
+  - The rider stays protected until the screen is down (`Api.screenUp`), then for the arrival grace.
+  - The screen stays up at least the sandbox minimum, and fades at once after a failure.
 - **Leaving the world mid-ride.** `PatchIngameExit` drops the screen and any mount in progress.
-- **Measured** (Springfield, 7,425 cells, into a Kentucky save): parse 5.2 s off-thread; game thread held 3.7 s (zones 2.4 s, buildings and rooms 1.1 s); map ready 9 s after boarding.
+- **Measured** (Springfield, 7,425 cells, into a Kentucky save, 2026-11-17): game thread held 1,716 ms at arrival (zones 471 ms, of which 352 ms registering; buildings and rooms 1,027 ms; adjacent rooms and alarms 169 ms). Zone reading took 593 ms off-thread. Room indexing has since moved off the game thread; the next run will show the new total.
 - **Not built.** Offset mounting for overlapping maps. Loading only the current map per save (keeping the other maps' state in a side file). Basement placement for mounted maps (vanilla places basements once per save).
-
 
 ## Goal
 
