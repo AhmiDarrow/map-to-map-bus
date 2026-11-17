@@ -146,7 +146,7 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Arrival grace (seconds) | `ArrivalGraceSeconds` | 15 (0–60) | After a ride, for this long zombies don't notice the rider, nothing can hurt them, and zombies close by let go and stand idle, so the rider can walk away from the stop. 0 turns it off. |
 | Time at stops (hours) | `StopHours` | 0.5 (0–12) | Added to every trip's driving time (distance at the bus speed) for stops along the way. |
 | Rides take time | `AdvanceClock` | on | On, the clock moves forward by the trip's length when you arrive. Off, you arrive at the hour you left. |
-| Ride toll (%) | `RideToll` | 100 (0–300) | How much hunger, thirst, tiredness and boredom the hours on the bus cost you. 100 is an ordinary day's rate, 0 none. |
+| Ride toll (percent of a day's rate) | `RideToll` | 100 (0–300) | How much hunger, thirst, tiredness and boredom the hours on the bus cost you. 100 is an ordinary day's rate, 0 none. |
 | Bus stop booths | `Booths` | on | Builds a ticket booth at each stop the first time a player comes near. Off, stops are served within their radius. Booths already built stay. |
 | Booth search (tiles) | `BoothSearchTiles` | 40 (8–80) | How far from a stop's point a booth may go, for stops with no booth spot of their own. |
 | Bus parks at the stop | `ParkedBus` | on | While a line's bus is in, it stands beside the booth. |

@@ -81,6 +81,11 @@ end
 local function onClientCommand(module, command, player, args)
 	if module ~= M.MOD_ID or not args then return end
 	if command == "refund" or command == "done" then return onTicket(command, player, args) end
+	-- A rider is landing at a stop: get its booth and bus in now.
+	if command == "arriving" then
+		if M.hurryStop and args.stop then M.hurryStop(args.stop) end
+		return
+	end
 	if command ~= "ride" then return end
 	M.ensureAutoStops()
 	local from, to = M.stops[args.from], M.stops[args.to]

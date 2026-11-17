@@ -282,12 +282,6 @@ local function buildBooth(stop)
 	print("MapToMapBus: booth for " .. stop.id .. " at " .. site.x .. "," .. site.y .. " facing " .. site.f)
 end
 
--- Which line's bus should stand at this stop now, if any.
-local function busDue(stop)
-	for _, lineId in ipairs(M.linesAt(stop)) do
-		if M.lineEnabled(lineId) and M.isBoarding(lineId) and #M.destinations(stop, lineId) > 0 then return lineId end
-	end
-end
 
 local function horn(sq)
 	if M.option("BusHorn", true) == false then return end
@@ -397,19 +391,20 @@ Events.OnZombieUpdate.Add(function(zed)
 	end
 end)
 
-local function updateBus(stop)
+local function updateBus(stop, minute)
 	local b = stop.booth
 	local L = M.LAYOUT[b.f]
 	local data = M.siteData()
 	local parked = data.buses[stop.id]
-	local due = M.option("ParkedBus", true) ~= false and busDue(stop) or nil
+	local due = M.busDue(stop)
 	local cell = getCell()
 	local bx, by = b.x + L.bus[1], b.y + L.bus[2]
 	local bay = M.busTiles(due or "SlowHound", L.busFacing)
 	if parked and parked.line == due then
 		-- Still in. If its vehicle went missing (removed by hand, a crash),
-		-- put it back after it has been missing for two minutes.
+		-- put it back after it has been missing for two game minutes.
 		if allLoaded(cell, bx, by, b.z, bay.w, bay.h) and not findBus(stop.id) then
+			if not minute then return end
 			parked.missing = (parked.missing or 0) + 1
 			if parked.missing >= 2 then
 				parked.missing = nil
@@ -457,6 +452,17 @@ local function nearPlayer(stop)
 	return false
 end
 
+local function updateStop(stop, minute)
+	if not stop.booth and not stop.noBooth and M.option("Booths", true) ~= false then
+		local ok, err = pcall(buildBooth, stop)
+		if not ok then stop.noBooth = true; print("MapToMapBus: booth for " .. stop.id .. " failed: " .. tostring(err)) end
+	end
+	if stop.booth then
+		local ok, err = pcall(updateBus, stop, minute)
+		if not ok then print("MapToMapBus: bus at " .. stop.id .. " failed: " .. tostring(err)) end
+	end
+end
+
 local function update()
 	if not M.enabled() then return end
 	M.ensureAutoStops()
@@ -464,17 +470,42 @@ local function update()
 	local maps = M.loadedMaps()
 	for _, id in ipairs(M.stopOrder) do
 		local stop = M.stops[id]
-		if M.stopLoaded(stop, maps) and nearPlayer(stop) then
-			if not stop.booth and not stop.noBooth and M.option("Booths", true) ~= false then
-				local ok, err = pcall(buildBooth, stop)
-				if not ok then stop.noBooth = true; print("MapToMapBus: booth for " .. id .. " failed: " .. tostring(err)) end
-			end
-			if stop.booth then
-				local ok, err = pcall(updateBus, stop)
-				if not ok then print("MapToMapBus: bus at " .. id .. " failed: " .. tostring(err)) end
-			end
-		end
+		if M.stopLoaded(stop, maps) and nearPlayer(stop) then updateStop(stop, true) end
 	end
 end
 
 Events.EveryOneMinute.Add(update)
+
+-- A rider about to arrive: their stop is looked at several times a second
+-- (not once a game minute) until its booth stands and its bus, if one is due,
+-- is in, so both are there when the ride screen lifts. Gives up after 20 s.
+local hurried = {}
+
+local function nowMs()
+	local ok, ms = pcall(getTimestampMs)
+	return ok and ms or 0
+end
+
+function M.hurryStop(id)
+	if M.stops[id] then hurried[id] = nowMs() + 20000 end
+end
+
+local hurryTick = 0
+Events.OnTick.Add(function()
+	if next(hurried) == nil then return end
+	hurryTick = hurryTick + 1
+	if hurryTick % 10 ~= 0 then return end
+	if not M.enabled() then hurried = {} return end
+	local now, maps = nowMs(), M.loadedMaps()
+	for id, untilMs in pairs(hurried) do
+		local stop = M.stops[id]
+		if not stop or now > untilMs then
+			hurried[id] = nil
+		elseif M.stopLoaded(stop, maps) and nearPlayer(stop) then
+			updateStop(stop, false)
+			local done = stop.noBooth or M.option("Booths", true) == false
+				or (stop.booth and (not M.busDue(stop) or findBus(id)))
+			if done then hurried[id] = nil end
+		end
+	end
+end)

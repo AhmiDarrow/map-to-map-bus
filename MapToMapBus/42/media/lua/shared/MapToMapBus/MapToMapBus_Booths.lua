@@ -106,3 +106,27 @@ function M.vehicleStop(v)
 	local id = v:getModData().MapToMapBus
 	return id and M.stops[id] or nil
 end
+
+-- Which line's bus should stand at this stop now, if any.
+function M.busDue(stop)
+	if M.option("ParkedBus", true) == false then return nil end
+	for _, lineId in ipairs(M.linesAt(stop)) do
+		if M.lineEnabled(lineId) and M.isBoarding(lineId) and #M.destinations(stop, lineId) > 0 then return lineId end
+	end
+end
+
+-- The stop's bus, if it is standing in its bay (and the bay is loaded here).
+function M.busInBay(stop)
+	local b = stop and stop.booth
+	if not b then return nil end
+	local L = M.LAYOUT[b.f]
+	local bay = M.busTiles("SlowHound", L.busFacing)
+	local bx, by, cell = b.x + L.bus[1], b.y + L.bus[2], getCell()
+	for dy = -1, bay.h do
+		for dx = -1, bay.w do
+			local sq = cell:getGridSquare(bx + dx, by + dy, b.z)
+			local v = sq and sq:getVehicleContainer()
+			if v and M.vehicleStop(v) == stop then return v end
+		end
+	end
+end

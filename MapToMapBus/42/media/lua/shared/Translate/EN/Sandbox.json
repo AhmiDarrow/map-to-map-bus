@@ -52,7 +52,7 @@
     "Sandbox_MapToMapBus_StopHours_tooltip": "Added to every trip's driving time (distance at the bus speed) for stops along the way.",
     "Sandbox_MapToMapBus_AdvanceClock": "Rides take time",
     "Sandbox_MapToMapBus_AdvanceClock_tooltip": "On, the clock moves forward by the trip's length when you arrive. Off, you arrive at the hour you left.",
-    "Sandbox_MapToMapBus_RideToll": "Ride toll (%)",
+    "Sandbox_MapToMapBus_RideToll": "Ride toll (percent of a day's rate)",
     "Sandbox_MapToMapBus_RideToll_tooltip": "How much hunger, thirst, tiredness and boredom the hours on the bus cost you. 100 is an ordinary day's rate, 0 none.",
     "Sandbox_MapToMapBus_Booths": "Bus stop booths",
     "Sandbox_MapToMapBus_Booths_tooltip": "Builds a ticket booth at each stop the first time a player comes near. Off, stops are served within their radius. Booths already built stay.",

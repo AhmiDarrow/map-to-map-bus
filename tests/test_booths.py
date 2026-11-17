@@ -158,6 +158,20 @@ def test_booth_and_bus():
     h.check(str(e("MapToMapBus.objectStop(OURS).id")) == "tv_depot", "a booth tile knows its stop")
 
 
+def test_arrival_puts_up_booth_and_bus_at_once():
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("""setClock(9, 1, 10)
+        fire('OnClientCommand', MapToMapBus.MOD_ID, 'arriving', PLAYER, { stop = 'tv_depot', playerNum = 0 })
+        for i = 1, 10 do fire('OnTick') end""")
+    h.check(e("MapToMapBus.stops.tv_depot.booth") is not None,
+            "a rider arriving gets the booth put up within a few ticks, not at the next game minute")
+    h.check(e("#VEHICLES") == 1 and e("MapToMapBus.busInBay(MapToMapBus.stops.tv_depot)") is not None,
+            "and the bus that is due parked in its bay")
+    lua.execute("for i = 1, 30 do fire('OnTick') end")
+    h.check(e("#VEHICLES") == 1, "once both are in it stops looking (no second bus)")
+
+
 def test_reload_moves_stop():
     lua, _ = world()
     lua.execute("""STORE = { MapToMapBus = { booths = { tv_depot = { x = 51700, y = 47600, z = 0, f = 'E' } }, buses = {} } }""")

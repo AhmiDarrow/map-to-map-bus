@@ -226,6 +226,20 @@ local function tick()
 		local sq = landing(trip.stop.x, trip.stop.y, trip.stop.z)
 		if sq or trip.t > 600 then
 			if sq then p:teleportTo(sq:getX() + 0.5, sq:getY() + 0.5, sq:getZ()) end
+			-- Behind the ride screen, wait for the stop's booth (and its bus, if
+			-- one is due) to be put up, so they are there when it lifts.
+			sendClientCommand(p, M.MOD_ID, "arriving", { stop = trip.stop.id, playerNum = p:getPlayerNum() })
+			trip.phase, trip.t = "settle", 0
+		end
+	elseif trip.phase == "settle" then
+		local stop = trip.stop
+		local booths = M.option("Booths", true) ~= false
+		local ready = (not booths or stop.booth) and (not stop.booth or not M.busDue(stop) or M.busInBay(stop))
+		-- At most about six seconds; a stop that can't have a booth doesn't hold the rider.
+		if ready or trip.t > 360 then
+			-- The booth may have gone up since we landed: stand at its kerb.
+			local sq = stop.booth and landing(stop.x, stop.y, stop.z)
+			if sq then p:teleportTo(sq:getX() + 0.5, sq:getY() + 0.5, sq:getZ()) end
 			rideCost(p, trip.hours)
 			if trip.java and M.option("AdvanceClock", true) ~= false then MapToMapBusJava.advanceClock(trip.hours) end
 			HaloTextHelper.addGoodText(p, getText("IGUI_MapToMapBus_Arrived", trip.stop.name))
