@@ -60,6 +60,7 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Bus horn | `BusHorn` | on | The bus sounds its horn when it pulls in. |
 | Horn draws zombies (tiles) | `HornZombieRadius` | 30 (0–150) | How far away zombies hear the horn. 0: they don't. |
 | Say when the bus is in | `Announce` | on | A message over your head when a bus pulls in at the stop you're at. |
+| Bus news | `BusNews` | on | When a line's bus pulls in, every player is told, wherever they are (on a server, everyone online). |
 
 ## Riding
 
@@ -67,8 +68,11 @@ Every stop gets a **booth**: a ticket kiosk and shelter, built the first time a 
 
 Right-click the booth or the bus: **Bus stop: <name>**. A stop with no room for a booth is served anywhere within its radius (12 tiles by default).
 
-- **While a line's bus is in:** the menu shows **Ride the <line> to <stop>** for each stop on that line's route, on every installed map. Each ride's tooltip says what it is: the line's route, the fare, the distance and hours on the road, when it gets in, and the arrival grace. Each ride's tooltip says what it is: the line's route, the fare, the distance and hours on the road, when it gets in, and the arrival grace.
+- **While a line's bus is in:** the menu shows **Ride the <line> to <stop>** for each stop on that line's route, on every installed map. Each ride's tooltip says what it is: the line's route, the fare, the distance and hours on the road, when it gets in, and the arrival grace. Each ride's tooltip says what it is: the line's route, the fare, the distance and hours on the road, when it gets in, and the arrival grace. Each ride's tooltip says what it is: the line's route, the fare, the distance and hours on the road, when it gets in, and the arrival grace.
 - **Otherwise:** it shows the day and hour of the next bus.
+- **Timetable** (top of the menu) opens a window: the lines calling at this stop, where each goes from here, fares and next buses; every line's whole route; and the latest bus news.
+
+**Bus news:** when a line's bus pulls in, every player is told (on a server, everyone online), once per visit. Sandbox **Bus news** turns it off.
 
 A ride shows the ride screen for at least 30 seconds (sandbox **Shortest ride**): a bus on a Kentucky road, a sky that time-lapses through the trip, and a progress bar. While it's up, the rider is a ghost and can't be hurt. If the destination map isn't loaded, it's added while the bus drives. On arrival:
 - the rider is placed on open ground at the stop,

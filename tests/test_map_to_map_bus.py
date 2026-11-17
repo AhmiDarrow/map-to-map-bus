@@ -519,6 +519,39 @@ def test_options():
     check(not unknown, f"every option the Lua reads is a sandbox option {unknown}")
 
 
+def test_news_and_timetable():
+    lua, req = runtime()
+    lua.execute("""STORE = {}
+        ModData = { getOrCreate = function(k) STORE[k] = STORE[k] or {} return STORE[k] end, exists = function(k) return STORE[k] ~= nil end }""")
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("setClock(9, 1, 10); SENT = {}; fire('EveryOneMinute')")
+    news = [x for x in e("SENT").values() if str(x.command) == "news"]
+    check(len(news) == 1 and str(news[0].args.line) == "SlowHound" and news[0].args["until"] == 12,
+          "bus news: the Slow Hound pulling in is told to everyone, with when it leaves")
+    lua.execute("SENT = {}; fire('EveryOneMinute')")
+    check(not [x for x in e("SENT").values() if str(x.command) == "news"], "once per visit, not every minute")
+    lua.execute("SandboxVars.MapToMapBus.BusNews = false; setClock(9, 3, 10); SENT = {}; fire('EveryOneMinute')")
+    check(not [x for x in e("SENT").values() if str(x.command) == "news"], "Bus news off: nothing said")
+    # The timetable text, with the UI and translations mocked.
+    lua.execute("""
+        ISCollapsableWindow = { derive = function() return {} end }
+        ISRichTextPanel = {}
+        function getText(k, a, b, c) return k .. (a and (' ' .. tostring(a)) or '') .. (b and (' ' .. tostring(b)) or '') .. (c and (' ' .. tostring(c)) or '') end
+        function getScriptManager() return { FindItem = function() return { getDisplayName = function() return 'Money' end } end } end
+        function getNumActivePlayers() return 0 end
+        HaloTextHelper = {}""")
+    src = (LUA / "client" / "MapToMapBus" / "MapToMapBus_Timetable.lua").read_text(encoding="utf-8")
+    lua.execute(src.replace('require "ISUI/ISCollapsableWindow"', "").replace('require "ISUI/ISRichTextPanel"', ""))
+    lua.execute("setClock(9, 1, 10)")
+    text = str(e("MapToMapBus.timetableText(MapToMapBus.stops['ky_louisville'])"))
+    check("IGUI_MapToMapBus_TT_Hub" in text and "Doxson Sprint" in text, "Louisville's timetable says it is the hub and lists the express")
+    check("Muldraugh, KY" in text and "Every line" not in text, "and where the local lines go")
+    lua.execute("fire('OnServerCommand', 'MapToMapBus', 'news', { line = 'Megabust', ['until'] = 12, stops = 4 })")
+    text = str(e("MapToMapBus.timetableText(MapToMapBus.stops['ky_louisville'])"))
+    check("IGUI_MapToMapBus_News Megabust 12:00 4" in text, "the latest bus news shows in the timetable")
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

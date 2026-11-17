@@ -1,6 +1,7 @@
 -- Map to Map Bus: bus stop menu, the ride itself, and arrival.
 require "MapToMapBus/MapToMapBus_Core"
 require "MapToMapBus/MapToMapBus_Booths"
+require "MapToMapBus/MapToMapBus_Timetable"
 require "ISUI/ISUIElement"
 
 local M = MapToMapBus
@@ -315,6 +316,7 @@ local function fillMenu(playerNum, context, stop)
 	local root = context:addOption(getText("IGUI_MapToMapBus_Stop", stop.name))
 	local sub = ISContextMenu:getNew(context)
 	context:addSubMenu(root, sub)
+	sub:addOption(getText("IGUI_MapToMapBus_TT_Open"), playerNum, M.openTimetable, stop)
 	local any = false
 
 	for _, lineId in ipairs(M.linesAt(stop)) do

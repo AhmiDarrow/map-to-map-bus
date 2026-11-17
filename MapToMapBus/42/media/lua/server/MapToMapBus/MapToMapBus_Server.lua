@@ -53,3 +53,28 @@ local function onClientCommand(module, command, player, args)
 end
 
 Events.OnClientCommand.Add(onClientCommand)
+
+-- Bus news: when a line's bus pulls in, every player hears of it, once per
+-- visit (remembered in the save, so a reload doesn't say it again).
+local function news()
+	if not M.enabled() or M.option("BusNews", true) == false then return end
+	M.ensureAutoStops()
+	local _, arrive, wait = M.schedule()
+	local windowDay = M.dayIndex() - (M.hour() < arrive and 1 or 0)
+	local said = ModData.getOrCreate("MapToMapBus")
+	said.news = said.news or {}
+	for _, lineId in ipairs(M.lineOrder) do
+		if M.lineEnabled(lineId) and M.isBoarding(lineId) and said.news[lineId] ~= windowDay then
+			said.news[lineId] = windowDay
+			local n = 0
+			for _, id in ipairs(M.stopOrder) do if M.hasLine(M.stops[id], lineId) then n = n + 1 end end
+			local args = { line = lineId, ["until"] = arrive + wait, stops = n }
+			if isServer() then
+				sendServerCommand(M.MOD_ID, "news", args)
+			else
+				triggerEvent("OnServerCommand", M.MOD_ID, "news", args)
+			end
+		end
+	end
+end
+Events.EveryOneMinute.Add(function() pcall(news) end)

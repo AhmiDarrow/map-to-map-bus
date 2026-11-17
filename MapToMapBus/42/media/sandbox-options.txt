@@ -139,3 +139,7 @@ option MapToMapBus.HornZombieRadius = {
 option MapToMapBus.Announce = {
 	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_Announce,
 }
+
+option MapToMapBus.BusNews = {
+	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_BusNews,
+}

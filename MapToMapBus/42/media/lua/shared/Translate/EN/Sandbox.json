@@ -69,5 +69,7 @@
     "Sandbox_MapToMapBus_SlowHound_tooltip": "Off, this line never calls; its stops show it as not running.",
     "Sandbox_MapToMapBus_DoxsonSprint_tooltip": "Off, this line never calls; its stops show it as not running.",
     "Sandbox_MapToMapBus_Megabust_tooltip": "Off, this line never calls; its stops show it as not running.",
-    "Sandbox_MapToMapBus_Trailwaze_tooltip": "Off, this line never calls; its stops show it as not running."
+    "Sandbox_MapToMapBus_Trailwaze_tooltip": "Off, this line never calls; its stops show it as not running.",
+    "Sandbox_MapToMapBus_BusNews": "Bus news",
+    "Sandbox_MapToMapBus_BusNews_tooltip": "When a line's bus pulls in, every player is told, wherever they are (on a server, everyone online)."
 }
