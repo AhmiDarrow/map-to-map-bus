@@ -1,6 +1,7 @@
 -- Map to Map Bus: the ticket office. Checks the timetable and takes the fare,
--- then tells the rider's client to go. In single player sendClientCommand and
--- sendServerCommand loop back through these same events.
+-- then tells the rider's client to go. In single player sendClientCommand does
+-- reach OnClientCommand, but sendServerCommand does nothing (it only runs on a
+-- server), so replies go through reply() below.
 require "MapToMapBus/MapToMapBus_Core"
 
 local M = MapToMapBus
@@ -21,8 +22,19 @@ local function takeFare(player)
 	return true
 end
 
+-- To the rider's client: over the network on a server, straight to the
+-- client's OnServerCommand handlers in single player.
+local function reply(player, command, args)
+	if isServer() then
+		sendServerCommand(player, M.MOD_ID, command, args)
+	else
+		triggerEvent("OnServerCommand", M.MOD_ID, command, args)
+	end
+end
+M.reply = reply
+
 local function deny(player, reason)
-	sendServerCommand(player, M.MOD_ID, "denied", { reason = reason })
+	reply(player, "denied", { reason = reason })
 end
 
 local function onClientCommand(module, command, player, args)
@@ -37,7 +49,7 @@ local function onClientCommand(module, command, player, args)
 	local dx, dy = player:getX() - from.x, player:getY() - from.y
 	if dx * dx + dy * dy > r * r then return deny(player, "IGUI_MapToMapBus_TooFar") end
 	if not takeFare(player) then return deny(player, "IGUI_MapToMapBus_NoFare") end
-	sendServerCommand(player, M.MOD_ID, "depart", { from = from.id, to = to.id, line = args.line })
+	reply(player, "depart", { from = from.id, to = to.id, line = args.line })
 end
 
 Events.OnClientCommand.Add(onClientCommand)

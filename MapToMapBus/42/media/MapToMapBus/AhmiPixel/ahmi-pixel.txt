@@ -1,0 +1,981 @@
+# Ahmi Pixel — glyph source
+#
+# Every glyph is drawn here as a pixel grid: '#' is ink, '.' is empty.
+# "@ U+0041 A" starts a glyph; the rows under it run top to bottom.
+# Row 1 is the cap line; row 7 sits on the baseline; rows 8 and 9 hang
+# below it (descenders). Missing rows are empty. The width of the widest
+# row is the glyph's width; one empty column is added after it as spacing.
+#
+# The Regular weight is exactly these pixels. The Bold weight thickens every
+# pixel one step to the right (2px stems, 1px bars: the arcade look).
+# "@bold U+0030 zero" redraws one glyph by hand for Bold where that
+# automatic thickening would close up a counter.
+#
+# More glyphs live in the other files in this folder (latin.txt, marks.txt,
+# greek.txt, cyrillic.txt, symbols.txt); build.py reads them all.
+#
+# Header options:
+#   "^1"          the first row is drawn one row ABOVE the cap line (the 8th
+#                 row of the em, kept for accents).
+#   "advance=N"   the glyph advances N pixels instead of its width plus one
+#                 (spaces: "@ U+2009 thinspace advance=2" with a "." row);
+#                 "advance=zero" copies the advance of the glyph named zero.
+#
+# Composed glyphs. A header with "= base + mark" and no rows is built from
+# other glyphs, so every accent is drawn once:
+#   "@ U+00E9 eacute = e + m.acute"
+#   "@ U+0391 Alpha = A"          (same drawing as Latin A, see check.py)
+# Marks are parts ("@part m.acute above") and are not characters themselves.
+# Their kind says where they go:
+#   above   centred over the base with one empty row between. Over a
+#           lowercase letter that fits; over a capital there is only the
+#           8th row, so the capital is shortened: a part "<base>.<rows>" if
+#           one is drawn (e.g. "@part G.5"), otherwise build.py drops one of
+#           its repeated rows (the straight run of a stem or side). A mark
+#           named "<mark>.cap" is used over capitals when it exists.
+#   below   hangs from the middle of the base's bottom row (cedilla, comma).
+#   ogonek  hangs from the right end of the base's bottom row.
+#   side    sits right of the base at the cap line (the Czech/Slovak ď ľ ť).
+#   tonos   sits left of a Greek capital, which moves right to make room.
+# A mark may be drawn more than once with different widths; the one whose
+# width has the same parity as the base is used, so it centres exactly.
+# "name@N" puts a mark's left edge in column N of the base instead.
+# A mark never touches its base (build.py stops with an error if it would).
+#
+# House rules (check.py enforces them):
+#   - C, c, G, S, s, e, 2, 3, 5 keep an open side at least 2 pixels tall.
+#   - a closed counter stays closed, an open one stays open, in both weights.
+#   - look-alikes (C/O, 5/S, 0/O, 1/l/I, 8/B, 2/Z ...) differ by a clear margin.
+#   - O and Q are drawn one pixel wider than the other round letters, so a
+#     zero is never mistaken for an O.
+
+@ U+0020 space
+...
+
+@ U+0021 exclam
+#
+#
+#
+#
+#
+.
+#
+
+@ U+0022 quotedbl
+#..#
+#..#
+
+@ U+0023 numbersign
+.#..#.
+.#..#.
+######
+.#..#.
+######
+.#..#.
+.#..#.
+
+@ U+0024 dollar
+..#..
+.####
+#.#..
+.###.
+..#.#
+####.
+..#..
+
+@ U+0025 percent
+##...#
+##..#.
+....#.
+...#..
+..#...
+.#..##
+#...##
+
+@ U+0026 ampersand
+.##...
+#..#..
+#..#..
+.##...
+#..#.#
+#...#.
+.###.#
+
+@ U+0027 quotesingle
+#
+#
+
+@ U+0028 parenleft
+.#
+#.
+#.
+#.
+#.
+#.
+.#
+
+@ U+0029 parenright
+#.
+.#
+.#
+.#
+.#
+.#
+#.
+
+@ U+002A asterisk
+.....
+..#..
+#.#.#
+.###.
+#.#.#
+..#..
+
+@ U+002B plus
+.....
+..#..
+..#..
+#####
+..#..
+..#..
+
+@ U+002C comma
+..
+..
+..
+..
+..
+##
+##
+.#
+
+@ U+002D hyphen
+....
+....
+....
+####
+
+@ U+002E period
+..
+..
+..
+..
+..
+##
+##
+
+@ U+002F slash
+....#
+....#
+...#.
+..#..
+.#...
+#....
+#....
+
+@ U+0030 zero
+.###.
+#...#
+#..##
+#.#.#
+##..#
+#...#
+.###.
+
+@bold U+0030 zero
+.####.
+##..##
+##.###
+##..##
+###.##
+##..##
+.####.
+
+@ U+0031 one
+..#..
+.##..
+..#..
+..#..
+..#..
+..#..
+.###.
+
+@ U+0032 two
+.###.
+#...#
+....#
+...#.
+..#..
+.#...
+#####
+
+@ U+0033 three
+.###.
+#...#
+....#
+..##.
+....#
+#...#
+.###.
+
+@ U+0034 four
+...#.
+..##.
+.#.#.
+#..#.
+#####
+...#.
+...#.
+
+@ U+0035 five
+#####
+#....
+####.
+....#
+....#
+#...#
+.###.
+
+@ U+0036 six
+..##.
+.#...
+#....
+####.
+#...#
+#...#
+.###.
+
+@ U+0037 seven
+#####
+....#
+...#.
+..#..
+..#..
+..#..
+..#..
+
+@ U+0038 eight
+.###.
+#...#
+#...#
+.###.
+#...#
+#...#
+.###.
+
+@ U+0039 nine
+.###.
+#...#
+#...#
+.####
+....#
+...#.
+.##..
+
+@ U+003A colon
+..
+..
+##
+##
+..
+##
+##
+
+@ U+003B semicolon
+..
+..
+##
+##
+..
+##
+##
+.#
+
+@ U+003C less
+....
+...#
+..#.
+.#..
+..#.
+...#
+
+@ U+003D equal
+....
+....
+####
+....
+####
+
+@ U+003E greater
+....
+#...
+.#..
+..#.
+.#..
+#...
+
+@ U+003F question
+.###.
+#...#
+....#
+...#.
+..#..
+.....
+..#..
+
+@ U+0040 at
+.####.
+#....#
+#..###
+#.#..#
+#..###
+#.....
+.####.
+
+@ U+0041 A
+.###.
+#...#
+#...#
+#####
+#...#
+#...#
+#...#
+
+@ U+0042 B
+###..
+#..#.
+#..#.
+####.
+#...#
+#...#
+####.
+
+@ U+0043 C
+.###.
+#...#
+#....
+#....
+#....
+#...#
+.###.
+
+@ U+0044 D
+###..
+#..#.
+#...#
+#...#
+#...#
+#..#.
+###..
+
+@ U+0045 E
+#####
+#....
+#....
+####.
+#....
+#....
+#####
+
+@ U+0046 F
+#####
+#....
+#....
+####.
+#....
+#....
+#....
+
+@ U+0047 G
+.###.
+#...#
+#....
+#..##
+#...#
+#...#
+.###.
+
+@ U+0048 H
+#...#
+#...#
+#...#
+#####
+#...#
+#...#
+#...#
+
+@ U+0049 I
+###
+.#.
+.#.
+.#.
+.#.
+.#.
+###
+
+@ U+004A J
+....#
+....#
+....#
+....#
+#...#
+#...#
+.###.
+
+@ U+004B K
+#...#
+#..#.
+#.#..
+##...
+#.#..
+#..#.
+#...#
+
+@ U+004C L
+#....
+#....
+#....
+#....
+#....
+#....
+#####
+
+@ U+004D M
+#....#
+##..##
+#.##.#
+#....#
+#....#
+#....#
+#....#
+
+@ U+004E N
+#....#
+##...#
+#.#..#
+#..#.#
+#...##
+#....#
+#....#
+
+@ U+004F O
+.####.
+#....#
+#....#
+#....#
+#....#
+#....#
+.####.
+
+@ U+0050 P
+####.
+#...#
+#...#
+####.
+#....
+#....
+#....
+
+@ U+0051 Q
+.####.
+#....#
+#....#
+#....#
+#....#
+#...##
+.####.
+....##
+
+@ U+0052 R
+####.
+#...#
+#...#
+####.
+#.#..
+#..#.
+#...#
+
+@ U+0053 S
+.####
+#....
+#....
+.###.
+....#
+....#
+####.
+
+@ U+0054 T
+#####
+..#..
+..#..
+..#..
+..#..
+..#..
+..#..
+
+@ U+0055 U
+#...#
+#...#
+#...#
+#...#
+#...#
+#...#
+.###.
+
+@ U+0056 V
+#...#
+#...#
+#...#
+#...#
+#...#
+.#.#.
+..#..
+
+@ U+0057 W
+#....#
+#....#
+#....#
+#....#
+#.##.#
+##..##
+#....#
+
+@ U+0058 X
+#...#
+#...#
+.#.#.
+..#..
+.#.#.
+#...#
+#...#
+
+@ U+0059 Y
+#...#
+#...#
+.#.#.
+..#..
+..#..
+..#..
+..#..
+
+@ U+005A Z
+#####
+....#
+...#.
+..#..
+.#...
+#....
+#####
+
+@ U+005B bracketleft
+##
+#.
+#.
+#.
+#.
+#.
+##
+
+@ U+005C backslash
+#....
+#....
+.#...
+..#..
+...#.
+....#
+....#
+
+@ U+005D bracketright
+##
+.#
+.#
+.#
+.#
+.#
+##
+
+@ U+005E asciicircum
+..#..
+.#.#.
+#...#
+
+@ U+005F underscore
+.....
+.....
+.....
+.....
+.....
+.....
+.....
+#####
+
+@ U+0060 grave
+#.
+.#
+
+@ U+0061 a
+.....
+.....
+.###.
+....#
+.####
+#...#
+.####
+
+@ U+0062 b
+#....
+#....
+####.
+#...#
+#...#
+#...#
+####.
+
+@ U+0063 c
+.....
+.....
+.####
+#....
+#....
+#....
+.####
+
+@ U+0064 d
+....#
+....#
+.####
+#...#
+#...#
+#...#
+.####
+
+@ U+0065 e
+.....
+.....
+.###.
+#...#
+#####
+#....
+.####
+
+@ U+0066 f
+..##
+.#..
+###.
+.#..
+.#..
+.#..
+.#..
+
+@ U+0067 g
+.....
+.....
+.####
+#...#
+#...#
+#...#
+.####
+....#
+.###.
+
+@ U+0068 h
+#....
+#....
+####.
+#...#
+#...#
+#...#
+#...#
+
+@ U+0069 i
+.#.
+...
+##.
+.#.
+.#.
+.#.
+###
+
+@ U+006A j
+...#
+....
+..##
+...#
+...#
+...#
+...#
+#..#
+.##.
+
+@ U+006B k
+#...
+#...
+#..#
+#.#.
+##..
+#.#.
+#..#
+
+@ U+006C l
+#.
+#.
+#.
+#.
+#.
+#.
+.#
+
+@ U+006D m
+.......
+.......
+######.
+#..#..#
+#..#..#
+#..#..#
+#..#..#
+
+@ U+006E n
+.....
+.....
+####.
+#...#
+#...#
+#...#
+#...#
+
+@ U+006F o
+.....
+.....
+.###.
+#...#
+#...#
+#...#
+.###.
+
+@ U+0070 p
+.....
+.....
+####.
+#...#
+#...#
+#...#
+####.
+#....
+#....
+
+@ U+0071 q
+.....
+.....
+.####
+#...#
+#...#
+#...#
+.####
+....#
+....#
+
+@ U+0072 r
+....
+....
+#.##
+##..
+#...
+#...
+#...
+
+@ U+0073 s
+.....
+.....
+.####
+#....
+.###.
+....#
+####.
+
+@ U+0074 t
+.#..
+.#..
+####
+.#..
+.#..
+.#..
+..##
+
+@ U+0075 u
+.....
+.....
+#...#
+#...#
+#...#
+#...#
+.####
+
+@ U+0076 v
+.....
+.....
+#...#
+#...#
+#...#
+.#.#.
+..#..
+
+@ U+0077 w
+.......
+.......
+#..#..#
+#..#..#
+#..#..#
+#..#..#
+.##.##.
+
+@ U+0078 x
+.....
+.....
+#...#
+.#.#.
+..#..
+.#.#.
+#...#
+
+@ U+0079 y
+.....
+.....
+#...#
+#...#
+#...#
+#...#
+.####
+....#
+.###.
+
+@ U+007A z
+.....
+.....
+#####
+...#.
+..#..
+.#...
+#####
+
+@ U+007B braceleft
+..#
+.#.
+.#.
+#..
+.#.
+.#.
+..#
+
+@ U+007C bar
+#
+#
+#
+#
+#
+#
+#
+#
+
+@ U+007D braceright
+#..
+.#.
+.#.
+..#
+.#.
+.#.
+#..
+
+@ U+007E asciitilde
+......
+......
+.##..#
+#..##.
+
+@ U+00A0 nbspace
+...
+
+@ U+00B7 periodcentered
+..
+..
+##
+##
+
+@ U+00D7 multiply
+.....
+#...#
+.#.#.
+..#..
+.#.#.
+#...#
+
+@ U+2013 endash
+.....
+.....
+.....
+#####
+
+@ U+2014 emdash
+.......
+.......
+.......
+#######
+
+@ U+2018 quoteleft
+.#
+#.
+#.
+
+@ U+2019 quoteright
+.#
+.#
+#.
+
+@ U+201C quotedblleft
+.#..#
+#..#.
+#..#.
+
+@ U+201D quotedblright
+.#..#
+.#..#
+#..#.
+
+@ U+2022 bullet
+...
+...
+###
+###
+###
+
+@ U+2026 ellipsis
+..........
+..........
+..........
+..........
+..........
+##..##..##
+##..##..##
+
+@ U+2190 arrowleft
+.....
+..#..
+.#...
+#####
+.#...
+..#..
+
+@ U+2192 arrowright
+.....
+..#..
+...#.
+#####
+...#.
+..#..
+
+@ U+25C6 diamond
+.....
+..#..
+.###.
+#####
+.###.
+..#..

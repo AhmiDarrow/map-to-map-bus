@@ -18,5 +18,10 @@
     "IGUI_MapToMapBus_NotHere": "The bus has gone",
     "IGUI_MapToMapBus_InVehicle": "Get out of the car first",
     "IGUI_MapToMapBus_TooFar": "Too far from the stop",
-    "IGUI_MapToMapBus_NoFare": "Can't pay the fare"
+    "IGUI_MapToMapBus_NoFare": "Can't pay the fare",
+    "IGUI_MapToMapBus_OtherWorld": "Goes to a map that isn't in this save yet. The game saves and reloads during the ride.",
+    "IGUI_MapToMapBus_Overlap": "That map sits on the same ground as a map in this save",
+    "IGUI_MapToMapBus_NoAddInMP": "Rides to other maps need single player; on a server the admin adds the maps",
+    "IGUI_MapToMapBus_AddFailed": "Couldn't add that map to this save",
+    "IGUI_MapToMapBus_NeedJava": "Rides to other maps need ZombieBuddy"
 }

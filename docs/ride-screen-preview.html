@@ -1,0 +1,400 @@
+<title>Ride Screen Preview</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:ital,wght@0,400;0,600;0,800;1,400&display=swap">
+<style>
+/* Layout: the loading screen at 16:9 with the game's UI drawn over a 240x135 pixel scene; controls underneath. One dark look on purpose: it is the game's loading screen. */
+:root {
+  --bg: #0b0b0b;
+  --panel: #151515;
+  --ink: #dcdcd6;
+  --muted: #8a8a84;
+  --rule: #2b2b28;
+  --pz-red: #b5241f;
+  --ui: "Noto Sans", "Segoe UI", Arial, sans-serif;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--ui);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 32px;
+}
+.wrap { max-width: 1040px; margin: 0 auto; display: grid; gap: 20px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
+h1 { font-size: clamp(20px, 3vw, 26px); font-weight: 800; margin: 0; letter-spacing: 0.01em; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); font-size: 13px; max-width: 62ch; line-height: 1.5; }
+
+.screen { position: relative; width: 100%; max-width: 100%; aspect-ratio: 16 / 9; background: #000; border: 1px solid var(--rule); overflow: hidden; container-type: inline-size; }
+canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+.hud { position: absolute; inset: 0; pointer-events: none; display: grid; grid-template-rows: auto 1fr auto; padding: 3.2cqw 3.6cqw 3cqw; text-shadow: 0 1px 2px #000, 0 0 6px rgba(0,0,0,0.8); }
+.hud .top { display: grid; gap: 0.3cqw; }
+.hud .kicker { font-size: 1.35cqw; letter-spacing: 0.22em; text-transform: uppercase; color: #a8a8a0; font-weight: 600; }
+.hud .title { font-size: 3.4cqw; font-weight: 800; color: var(--pz-red); letter-spacing: 0.01em; line-height: 1.05; }
+.hud .dest { font-size: 1.9cqw; color: #e6e6df; font-weight: 600; }
+.hud .bottom { display: grid; gap: 0.9cqw; justify-items: center; text-align: center; }
+.hud .stage { font-size: 1.75cqw; color: #ecece6; font-weight: 600; }
+.hud .bar { width: 46cqw; height: 0.55cqw; background: rgba(255,255,255,0.14); position: relative; }
+.hud .fill { position: absolute; inset: 0 auto 0 0; background: #e2e2da; }
+.hud .tip { font-size: 1.45cqw; color: #9d9d95; font-style: italic; max-width: 60cqw; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-start; }
+fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+legend { font-size: 11px; font-weight: 600; letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase; padding: 0; margin-bottom: 6px; }
+.chip { font: 600 13px var(--ui); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); padding: 7px 12px; cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--pz-red); color: #fff; box-shadow: inset 0 -2px 0 var(--pz-red); }
+.chip:focus-visible { outline: 2px solid #e2e2da; outline-offset: 2px; }
+.swatch { display: inline-block; width: 10px; height: 10px; margin-right: 8px; vertical-align: -1px; }
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 28px; border-top: 1px solid var(--rule); padding-top: 18px; }
+.notes div { min-width: 0; }
+.notes h2 { font-size: 12px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--pz-red); margin: 0 0 6px; }
+.notes p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.num { font-variant-numeric: tabular-nums; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Ride Screen Preview</h1>
+    <p>The screen Map to Map Bus shows from boarding until you step off. The bus is sprite-stacked from 16 voxel slices over a 240 × 135 pixel road; the text is the game's own UI on top.</p>
+  </header>
+
+  <div class="screen" id="screen">
+    <canvas id="scene" width="240" height="135" aria-label="A grimy bus drives a Kentucky road at dusk, swerving around zombies and sometimes hitting one"></canvas>
+    <div class="hud" aria-live="polite">
+      <div class="top">
+        <div class="kicker">Now boarding</div>
+        <div class="title" id="hudTitle">Riding the Megabust</div>
+        <div class="dest">To Springfield, MO</div>
+      </div>
+      <div></div>
+      <div class="bottom">
+        <div class="stage" id="hudStage">Saving your game</div>
+        <div class="bar"><div class="fill" id="hudFill" style="width:0%"></div></div>
+        <div class="tip" id="hudTip">Fares from one dollar. Seats from none.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <fieldset id="lines"><legend>Line</legend></fieldset>
+    <fieldset id="times"><legend>Time of day (follows the game clock)</legend></fieldset>
+    <fieldset><legend>Motion</legend><button class="chip" id="pause" aria-pressed="false">Pause</button></fieldset>
+  </div>
+
+  <div class="notes">
+    <div><h2>On the road</h2><p>Every few seconds a zombie wanders into the lane. The driver swerves round it, or doesn't: a bump, a spray, a body left behind, and the bus wears a little more blood for the rest of the ride.</p></div>
+    <div><h2>In the game</h2><p>The scene draws over the game's frozen reload and its loading screen, so it stays up from boarding until you step off. The bar follows real progress: mods reloaded, then map cells loaded.</p></div>
+    <div><h2>Footprint</h2><p>No image files. The bus, zombies, cars and trees come from shape rules, and each line's livery is a colour set. The bus is <span class="num">36 × 12 × 16</span> voxels.</p></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const W = 240, H = 135;
+  const cv = document.getElementById('scene');
+  const g = cv.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  const hudTitle = document.getElementById('hudTitle'), hudStage = document.getElementById('hudStage');
+  const hudFill = document.getElementById('hudFill'), hudTip = document.getElementById('hudTip');
+
+  // Liveries are faded on purpose: these buses have been out since July.
+  const LINES = {
+    SlowHound:    { name: 'Slow Hound',    motto: 'Leave the driving to someone else.',      body: '#8794a8', stripe: '#34405a', roof: '#a9b2bf', trim: '#5a6577' },
+    DoxsonSprint: { name: 'Doxson Sprint', motto: 'Nonstop, mostly.',                         body: '#b77a4a', stripe: '#5a2e1a', roof: '#c9a283', trim: '#865533' },
+    Megabust:     { name: 'Megabust',      motto: 'Fares from one dollar. Seats from none.',  body: '#c4a556', stripe: '#33355e', roof: '#d6c48e', trim: '#8d7637' },
+    Trailwaze:    { name: 'Trailwaze',     motto: 'The long way, every way.',                 body: '#6f9473', stripe: '#28432f', roof: '#9cb69d', trim: '#4c6b50' },
+  };
+  // Overcast Kentucky: everything a little grey.
+  const TIMES = {
+    Day:   { sky: ['#8f9ea6', '#a9b4b5', '#c3c7bd'], fog: 'rgba(200,204,196,0.18)', hillFar: '#7d8a80', hillNear: '#66745f', tree: '#4c5d43', treeDark: '#3a4934', grass: '#68744c', grass2: '#5c6744', road: '#55575a', line: '#bfb68a', light: 1.0, stars: false, sun: null },
+    Dusk:  { sky: ['#2c2b3a', '#5a4b55', '#a17561'], fog: 'rgba(150,120,110,0.16)', hillFar: '#4a4550', hillNear: '#3a3940', tree: '#2e3229', treeDark: '#23271f', grass: '#3e4330', grass2: '#353a29', road: '#38393c', line: '#8f845f', light: 0.78, stars: false, sun: '#d98f5c' },
+    Night: { sky: ['#07080c', '#0e1118', '#1a1f28'], fog: 'rgba(60,70,90,0.18)', hillFar: '#1a1d26', hillNear: '#141720', tree: '#10140f', treeDark: '#0b0e0a', grass: '#171b14', grass2: '#131711', road: '#1d1e21', line: '#4f4a3a', light: 0.5, stars: true, sun: null },
+  };
+  const STAGES = [
+    ['Saving your game', 0.05],
+    ['Leaving Muldraugh, KY', 0.10],
+    ['Reloading mods', 0.55],
+    ['Loading Springfield, MO', 0.26],
+    ['Pulling into Park Central Square', 0.04],
+  ];
+  let line = 'Megabust', time = 'Dusk';
+  let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------- Bus voxel model: slices[z] = [[x, y, key], ...], 36 long x 12 wide x 16 tall.
+  const L = 36, Wd = 12, Hh = 16;
+  const BUS = (() => {
+    const slices = [];
+    const rust = (x, y, z) => { const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return s - Math.floor(s) > 0.9; };
+    for (let z = 0; z < Hh; z++) {
+      const s = [];
+      for (let x = 0; x < L; x++) for (let y = 0; y < Wd; y++) {
+        const ex = x === 0 || x === L - 1, ey = y === 0 || y === Wd - 1, shell = ex || ey;
+        let c = null;
+        if (z <= 2) {
+          const axle = (x >= 5 && x <= 9) || (x >= 26 && x <= 30);
+          if (axle && ey) c = z === 1 && (x === 7 || x === 28) ? 'hub' : 'tyre';
+          else if (z === 2 && x > 1 && x < L - 2 && y > 0 && y < Wd - 1) c = 'under';
+        } else if (z <= 5) {
+          if (shell) c = rust(x, y, z) ? 'rust' : (z === 3 && ex ? 'trim' : 'body');
+          if (z === 3 && x === L - 1 && (y === 2 || y === Wd - 3)) c = 'lamp';
+          if (z <= 4 && x === L - 1 && y > 3 && y < Wd - 4) c = 'grille';
+        } else if (z === 6) {
+          if (shell) c = 'stripe';
+        } else if (z <= 11) {
+          if (shell) {
+            const pillar = ey && (x % 6 === 0 || x === L - 1);
+            const front = x === L - 1;
+            const door = ey && y === Wd - 1 && x >= 30 && x <= 33 && z <= 10;
+            const boarded = ey && y === 0 && x > 12 && x < 18;           // plywood over one window
+            c = pillar ? 'trim' : door ? 'door' : boarded ? (z % 2 ? 'ply' : 'plyDark') : front ? (z >= 8 ? 'glassF' : 'body') : 'glass';
+            if (x === 0) c = z >= 9 ? 'glass' : 'body';
+          }
+        } else if (z <= 13) {
+          if (shell) c = rust(x, y, z) ? 'rust' : (z === 12 && x === L - 1 && y > 2 && y < Wd - 3 ? 'sign' : 'body');
+        } else if (z === 14) {
+          if (x > 0 && x < L - 1 && y > 0 && y < Wd - 1) c = 'roof';
+        } else {
+          if (x >= 8 && x <= 15 && y >= 2 && y <= 9) c = 'bags';                // luggage strapped to the roof
+          if (x >= 20 && x <= 25 && y >= 3 && y <= 8) c = 'unit';
+        }
+        if (c) s.push([x, y, z, c]);
+      }
+      slices.push(s);
+    }
+    return slices;
+  })();
+  // Front-face voxels the blood can land on (front end, lower half).
+  const FRONT = BUS.flat().filter(v => v[0] >= L - 2 && v[2] >= 3 && v[2] <= 10);
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function rgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+  function shade(hex, k) { const [r, gg, b] = rgb(hex); return `rgb(${clamp(Math.round(r * k), 0, 255)},${clamp(Math.round(gg * k), 0, 255)},${clamp(Math.round(b * k), 0, 255)})`; }
+  function mix(a, b, t) { const x = rgb(a), y = rgb(b); return `rgb(${x.map((v, i) => Math.round(v * (1 - t) + y[i] * t)).join(',')})`; }
+  function palette(li, tm) {
+    const k = tm.light;
+    return {
+      tyre: '#121212', hub: shade('#8a8c8e', k), under: '#1a1a1a',
+      body: shade(li.body, k), stripe: shade(li.stripe, k), trim: shade(li.trim, k), roof: shade(li.roof, k * 0.95),
+      rust: shade('#6b4428', k), grille: shade('#2b2b2b', k), unit: shade('#9c9e9a', k), door: shade(li.trim, k * 0.9),
+      ply: shade('#9a7b52', k), plyDark: shade('#7d6240', k), bags: shade('#5d5243', k),
+      glass: tm.light < 0.7 ? '#d8b56a' : shade('#2c3640', 1.05),
+      glassF: shade('#36434f', k), lamp: tm.light < 0.9 ? '#f3e6b8' : '#d9cf9f', sign: shade('#d8a43a', k),
+      blood: shade('#5a0b0b', Math.max(k, 0.7)), blood2: shade('#7a1212', Math.max(k, 0.7)),
+    };
+  }
+
+  // Sprite stack: rotate each slice by yaw, squash for a 3/4 view, lift 1px per layer.
+  function drawBus(cx, cy, yaw, pal, bloodied) {
+    const cs = Math.cos(yaw), sn = Math.sin(yaw), squash = 0.55;
+    for (let z = 0; z < Hh; z++) {
+      for (const v of BUS[z]) {
+        const lx = v[0] - L / 2 + 0.5, ly = v[1] - Wd / 2 + 0.5;
+        const rx = lx * cs - ly * sn, ry = (lx * sn + ly * cs) * squash;
+        g.fillStyle = bloodied.has(v) ? (bloodied.get(v) ? pal.blood2 : pal.blood) : pal[v[3]];
+        g.fillRect(Math.round(cx + rx), Math.round(cy + ry - z), 1, 2);
+      }
+    }
+  }
+
+  // ---------- Zombies: 5x10 pixel figures, two walk frames, arms out.
+  const SKIN = ['#8f9b7f', '#9a9481', '#7e8c74', '#a3967f'];
+  const CLOTH = ['#4a4f5c', '#5c4a3f', '#3f4a3c', '#6b5b4a', '#565656', '#4f3b3b', '#3e4652'];
+  function drawZombie(z, x, y, tm) {
+    const k = tm.light;
+    const step = Math.floor(z.phase) % 2;
+    const px = Math.round(x), py = Math.round(y);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(px - 2, py, 5, 1);                        // shadow
+    g.fillStyle = shade('#262626', k);                                                    // legs
+    g.fillRect(px - 1, py - 3, 1, 3 - step); g.fillRect(px + 1, py - 3, 1, 2 + step);
+    g.fillStyle = shade(z.cloth, k); g.fillRect(px - 1, py - 7, 3, 4);                    // torso
+    g.fillStyle = shade(z.skin, k);
+    g.fillRect(px - 1, py - 10, 3, 3);                                                    // head
+    g.fillRect(px + z.dir * 2, py - 7 + step, 2 * z.dir === 2 ? 2 : 1, 1);                // arm reaching
+    g.fillRect(px + z.dir * 2, py - 6, 1, 1);
+    g.fillStyle = shade('#5a0b0b', Math.max(k, 0.7)); g.fillRect(px, py - 6, 1, 1);       // a stain
+  }
+  function drawCorpse(c, x, y, tm) {
+    const k = tm.light, px = Math.round(x), py = Math.round(y);
+    g.fillStyle = shade('#4a0909', Math.max(k, 0.65));
+    for (const [dx, dy] of c.pool) g.fillRect(px + dx, py + dy, 1, 1);
+    g.fillStyle = shade(c.cloth, k); g.fillRect(px - 3, py - 1, 4, 2);
+    g.fillStyle = shade(c.skin, k); g.fillRect(px + 1, py - 1, 2, 2);
+    g.fillStyle = shade('#262626', k); g.fillRect(px - 6, py, 3, 1);
+  }
+
+  // ---------- World state (x in road space; screen x = x - travelled)
+  const rnd = (i) => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+  const LANE = { near: 108, far: 99 };
+  const BUS_X = 92;                     // fixed screen x of the bus centre
+  let travelled = 0, cycle = 0, last = performance.now();
+  let laneY = LANE.near, laneTarget = LANE.near, yawExtra = 0, shake = 0, bump = 0;
+  let walkers = [], corpses = [], drops = [], cars = [], events = 0, nextEvent = 3;
+  const bloodied = new Map();
+
+  function spawnWalker(x, y, onRoad) {
+    walkers.push({ x, y, dir: Math.random() < 0.5 ? -1 : 1, speed: 3 + Math.random() * 3, phase: Math.random() * 2,
+      skin: SKIN[Math.floor(Math.random() * SKIN.length)], cloth: CLOTH[Math.floor(Math.random() * CLOTH.length)], onRoad, plan: null });
+  }
+  function seedRoadside(fromX, toX) {
+    for (let x = fromX; x < toX; x += 14 + Math.random() * 30) {
+      const verge = Math.random() < 0.5 ? 88 + Math.random() * 3 : 118 + Math.random() * 10;
+      spawnWalker(x, verge, false);
+    }
+  }
+  seedRoadside(0, W + 200);
+  let seededTo = W + 200;
+
+  function scheduleEvent() {
+    events++;
+    const hit = events % 3 !== 1;                      // two hits for every dodge, roughly
+    const x = travelled + W + 30;
+    const z = { x, y: laneTarget, dir: -1, speed: 2.5, phase: 0, skin: SKIN[events % SKIN.length], cloth: CLOTH[events % CLOTH.length], onRoad: true, plan: hit ? 'hit' : 'dodge' };
+    walkers.push(z);
+    nextEvent = cycle + 4.5 + Math.random() * 4;
+  }
+
+  function splat(z) {
+    shake = 0.35; bump = 0.25;
+    const sx = BUS_X + 17, sy = laneY - 4;
+    for (let i = 0; i < 26; i++) drops.push({ x: sx, y: sy - Math.random() * 6, vx: 25 + Math.random() * 55, vy: -30 + Math.random() * 40, life: 0.6 + Math.random() * 0.5 });
+    const pool = [];
+    for (let i = 0; i < 18; i++) pool.push([Math.round(-4 + Math.random() * 9), Math.round(-1 + Math.random() * 3)]);
+    corpses.push({ x: travelled + sx + 6, y: laneY + 1, skin: z.skin, cloth: z.cloth, pool });
+    for (let i = 0; i < 10; i++) { const v = FRONT[Math.floor(Math.random() * FRONT.length)]; bloodied.set(v, Math.random() < 0.5); }
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const li = LINES[line], tm = TIMES[time], pal = palette(li, tm);
+    if (!paused) {
+      travelled += dt * 44; cycle += dt;
+      if (cycle > nextEvent) scheduleEvent();
+      if (travelled + W + 220 > seededTo) { seedRoadside(seededTo, seededTo + 200); seededTo += 200; }
+      // abandoned cars on the far shoulder
+      if (!cars.length || cars[cars.length - 1].x < travelled + W + 40) cars.push({ x: travelled + W + 120 + Math.random() * 200, colour: CLOTH[Math.floor(Math.random() * CLOTH.length)], tilt: Math.random() < 0.5 });
+      // lane events
+      for (const z of walkers) {
+        z.phase += dt * z.speed * 0.6;
+        if (!z.onRoad) { z.x += z.dir * z.speed * dt * 0.4; continue; }
+        const ahead = (z.x - travelled) - (BUS_X + 17);
+        if (z.plan === 'dodge' && ahead < 70 && ahead > -40) laneTarget = laneY > (LANE.near + LANE.far) / 2 ? LANE.far : LANE.near;
+        if (z.plan === 'dodge' && ahead < -40) { laneTarget = LANE.near; z.plan = 'passed'; }
+        if (z.plan === 'hit' && ahead <= 0) { splat(z); z.dead = true; }
+      }
+      walkers = walkers.filter(z => !z.dead && z.x - travelled > -30);
+      corpses = corpses.filter(c => c.x - travelled > -30);
+      cars = cars.filter(c => c.x - travelled > -60);
+      const dy = laneTarget - laneY;
+      laneY += clamp(dy, -18 * dt, 18 * dt);
+      yawExtra += ((dy > 0.5 ? 0.12 : dy < -0.5 ? -0.12 : 0) - yawExtra) * Math.min(1, dt * 6);
+      for (const d of drops) { d.x += d.vx * dt; d.y += d.vy * dt; d.vy += 140 * dt; d.life -= dt; }
+      drops = drops.filter(d => d.life > 0);
+      shake = Math.max(0, shake - dt); bump = Math.max(0, bump - dt);
+    }
+    const sx = shake > 0 ? Math.round((Math.random() - 0.5) * 2) : 0;
+    g.setTransform(1, 0, 0, 1, sx, 0);
+
+    // sky (posterised), hills, tree line
+    const bands = 8;
+    for (let i = 0; i < bands; i++) {
+      const t = i / (bands - 1);
+      g.fillStyle = t < 0.5 ? mix(tm.sky[0], tm.sky[1], t * 2) : mix(tm.sky[1], tm.sky[2], (t - 0.5) * 2);
+      g.fillRect(-2, Math.floor(i * 70 / bands), W + 4, Math.ceil(70 / bands) + 1);
+    }
+    if (tm.stars) { g.fillStyle = '#9aa3b8'; for (let i = 0; i < 30; i++) if (rnd(i) > 0.5) g.fillRect(Math.floor(rnd(i + 7) * W), Math.floor(rnd(i + 13) * 40), 1, 1); }
+    if (tm.sun) { g.fillStyle = tm.sun; g.fillRect(190, 46, 10, 6); g.fillRect(188, 48, 14, 3); }
+    hill(74, 7, 0.032, travelled * 0.1, tm.hillFar);
+    hill(82, 4, 0.058, travelled * 0.28 + 40, tm.hillNear);
+    const tOff = travelled * 0.55;
+    for (let i = -2; i < 26; i++) { const id = i + Math.floor(tOff / 10); tree(i * 10 - (tOff % 10) + rnd(id) * 6, 87, 9 + Math.floor(rnd(id + 5) * 10), tm); }
+    g.fillStyle = tm.fog; g.fillRect(-2, 60, W + 4, 30);
+
+    // verge, road, shoulder lines, lane dashes
+    g.fillStyle = tm.grass; g.fillRect(-2, 87, W + 4, 48);
+    for (let i = 0; i < 70; i++) { const gx = (rnd(i) * (W + 40) - (travelled * 1.0) % (W + 40) + W + 40) % (W + 40) - 20; g.fillStyle = tm.grass2; g.fillRect(Math.round(gx), 88 + Math.floor(rnd(i + 3) * 5), 2, 1); g.fillRect(Math.round(gx), 116 + Math.floor(rnd(i + 9) * 18), 1, 2); }
+    g.fillStyle = tm.road; g.fillRect(-2, 93, W + 4, 21);
+    for (let i = 0; i < 40; i++) { const cx = (rnd(i + 50) * (W + 30) - travelled % (W + 30) + W + 30) % (W + 30) - 15; g.fillStyle = shade('#2c2d2f', tm.light); g.fillRect(Math.round(cx), 95 + Math.floor(rnd(i + 51) * 17), 3, 1); }  // cracks
+    g.fillStyle = shade('#a7a28c', tm.light * 0.9); g.fillRect(-2, 93, W + 4, 1); g.fillRect(-2, 113, W + 4, 1);
+    g.fillStyle = tm.line; const dOff = travelled % 16; for (let x = -16; x < W + 16; x += 16) g.fillRect(Math.round(x - dOff), 103, 8, 1);
+
+    // abandoned cars (far shoulder, half on the verge)
+    for (const c of cars) drawCar(c.x - travelled, 92, c, tm);
+
+    // corpses and blood, then walkers behind the bus (by y)
+    for (const c of corpses) drawCorpse(c, c.x - travelled, c.y, tm);
+    const sorted = walkers.slice().sort((a, b) => a.y - b.y);
+    for (const z of sorted) if (z.y <= laneY) drawZombie(z, z.x - travelled, z.y, tm);
+
+    // headlights
+    if (tm.light < 0.9) { g.fillStyle = 'rgba(240,225,170,0.09)'; g.beginPath(); g.moveTo(BUS_X + 16, laneY - 6); g.lineTo(BUS_X + 80, laneY - 13); g.lineTo(BUS_X + 80, laneY + 6); g.closePath(); g.fill(); }
+
+    const sway = paused ? 0 : Math.sin(cycle * 1.2) * 0.025;
+    const bounce = (paused ? 0 : (Math.sin(cycle * 9) > 0.93 ? 1 : 0)) + (bump > 0 ? 1 : 0);
+    drawBus(BUS_X, laneY - bounce, -0.3 + sway + yawExtra, pal, bloodied);
+
+    for (const z of sorted) if (z.y > laneY) drawZombie(z, z.x - travelled, z.y, tm);
+    g.fillStyle = pal.blood2; for (const d of drops) g.fillRect(Math.round(d.x), Math.round(d.y), 1, 1);
+
+    // vignette and grain
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    vignette();
+    if (!paused) for (let i = 0; i < 60; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.05)'; g.fillRect(Math.floor(Math.random() * W), Math.floor(Math.random() * H), 1, 1); }
+
+    // HUD (drawn by the page at screen resolution, as the game draws its UI)
+    const total = STAGES.reduce((a, s) => a + s[1], 0), loop = 18;
+    const p = paused ? 0.47 : (cycle % loop) / loop;
+    let acc = 0, stage = STAGES[0][0], within = 0;
+    for (const [name, w] of STAGES) { if (p * total <= acc + w) { stage = name; within = (p * total - acc) / w; break; } acc += w; }
+    hudTitle.textContent = `Riding the ${li.name}`;
+    hudStage.textContent = stage === 'Reloading mods' ? `Reloading mods (${Math.round(within * 192)} of 192)` : stage + '…';
+    hudFill.style.width = (p * 100).toFixed(1) + '%';
+    hudTip.textContent = li.motto;
+
+    requestAnimationFrame(frame);
+  }
+
+  function hill(y0, amp, freq, off, colour) {
+    g.fillStyle = colour;
+    for (let x = -2; x < W + 2; x++) { const u = (x + off) * freq; g.fillRect(x, Math.round(y0 - (Math.sin(u) * amp + Math.sin(u * 2.3 + 1.7) * amp * 0.45)), 1, H); }
+  }
+  function tree(x, base, h, tm) {
+    for (let i = 0; i < h; i++) { const w = Math.max(1, Math.round((h - i) * 0.5)); g.fillStyle = i % 3 === 0 ? tm.treeDark : tm.tree; g.fillRect(Math.round(x - w / 2), base - i, w, 1); }
+    g.fillStyle = shade('#3a2c20', tm.light); g.fillRect(Math.round(x), base, 1, 2);
+  }
+  function drawCar(x, y, c, tm) {
+    const k = tm.light, px = Math.round(x);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(px - 1, y + 1, 22, 2);
+    g.fillStyle = shade(c.colour, k); g.fillRect(px, y - 5 + (c.tilt ? 1 : 0), 20, 5);
+    g.fillStyle = shade(c.colour, k * 1.15); g.fillRect(px + 4, y - 9 + (c.tilt ? 1 : 0), 11, 4);
+    g.fillStyle = shade('#26303a', k); g.fillRect(px + 5, y - 8 + (c.tilt ? 1 : 0), 4, 2); g.fillRect(px + 10, y - 8 + (c.tilt ? 1 : 0), 4, 2);
+    g.fillStyle = '#111'; g.fillRect(px + 2, y, 3, 2); g.fillRect(px + 15, y, 3, 2);
+    g.fillStyle = shade('#6b4428', k); g.fillRect(px + 7, y - 4, 2, 1);
+  }
+  function vignette() {
+    const grd = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, 150);
+    grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,0.62)');
+    g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  }
+
+  // ---------- controls
+  const lineSet = document.getElementById('lines'), timeSet = document.getElementById('times');
+  for (const [id, li] of Object.entries(LINES)) {
+    const b = document.createElement('button'); b.className = 'chip'; b.id = 'line-' + id;
+    b.innerHTML = `<span class="swatch" style="background:${li.body}"></span>${li.name}`;
+    b.setAttribute('aria-pressed', String(id === line));
+    b.onclick = () => { line = id; for (const c of lineSet.querySelectorAll('.chip')) c.setAttribute('aria-pressed', String(c === b)); };
+    lineSet.appendChild(b);
+  }
+  for (const id of Object.keys(TIMES)) {
+    const b = document.createElement('button'); b.className = 'chip'; b.id = 'time-' + id; b.textContent = id;
+    b.setAttribute('aria-pressed', String(id === time));
+    b.onclick = () => { time = id; for (const c of timeSet.querySelectorAll('.chip')) c.setAttribute('aria-pressed', String(c === b)); };
+    timeSet.appendChild(b);
+  }
+  const pb = document.getElementById('pause');
+  const setPause = (v) => { paused = v; pb.setAttribute('aria-pressed', String(v)); pb.textContent = v ? 'Play' : 'Pause'; };
+  setPause(paused);
+  pb.onclick = () => setPause(!paused);
+  requestAnimationFrame(frame);
+})();
+</script>

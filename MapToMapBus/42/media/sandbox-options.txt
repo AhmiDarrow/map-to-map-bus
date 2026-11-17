@@ -75,3 +75,11 @@ option MapToMapBus.TrailwazeOffset = {
 option MapToMapBus.AutoStops = {
 	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_AutoStops,
 }
+
+option MapToMapBus.BusSpeed = {
+	type = integer, min = 10, max = 200, default = 70, page = MapToMapBus, translation = MapToMapBus_BusSpeed,
+}
+
+option MapToMapBus.MinRideSeconds = {
+	type = integer, min = 0, max = 300, default = 30, page = MapToMapBus, translation = MapToMapBus_MinRideSeconds,
+}

@@ -129,26 +129,184 @@ function M.stopLoaded(stop, maps)
 	return maps[stop.map] == true
 end
 
--- Maps that never heard of this mod still get one stop: the point their
--- map.info centers the spawn map on (zoomX/zoomY), served by every line.
--- A map that registers its own stops gets no automatic one.
+-- Worlds ----------------------------------------------------------------------
+-- Every installed, enabled map belongs to one world: the group of map folders
+-- the new-game screen offers together (vanilla Kentucky is one, a standalone
+-- map mod is usually another). A bus to a world that isn't in the save adds
+-- that whole group to the save's map list (Java side, single player only).
+
+local worldCache
+function M.worlds()
+	if worldCache then return worldCache end
+	local list, byDir = {}, {}
+	local ok = MapGroups and pcall(function()
+		local groups = MapGroups.new()
+		groups:createGroups()
+		for i = 0, groups:getNumberOfGroups() - 1 do
+			local dirs = groups:getMapDirectoriesInGroup(i)
+			local w = { dirs = {} }
+			for j = 0, dirs:size() - 1 do
+				local d = dirs:get(j)
+				table.insert(w.dirs, d)
+				byDir[d] = w
+			end
+			table.insert(list, w)
+		end
+	end)
+	if not ok or #list == 0 then
+		-- No map groups (a dedicated server, or tests): each loaded map on its own.
+		list = {}
+		for d in pairs(M.loadedMaps()) do
+			local w = { dirs = { d } }
+			byDir[d] = w
+			table.insert(list, w)
+		end
+	end
+	worldCache = { list = list, byDir = byDir }
+	return worldCache
+end
+
+function M.worldDirs(dir)
+	local w = M.worlds().byDir[dir]
+	return w and w.dirs or { dir }
+end
+
+-- True when the Java side can add maps to this save.
+function M.canAddMaps()
+	return MapToMapBusJava ~= nil and not isClient() and not isServer()
+end
+
+-- "loaded", "addable" or nil.
+function M.reach(stop, maps)
+	if M.stopLoaded(stop, maps) then return "loaded" end
+	if M.canAddMaps() and M.worlds().byDir[stop.map] then return "addable" end
+	return nil
+end
+
+-- Automatic stops -------------------------------------------------------------
+-- Maps that never heard of this mod still get stops, at the places the
+-- new-game screen offers as spawn choices:
+--   * a map folder with spawnregions.lua (most map mods): one stop per region,
+--     named as the region is;
+--   * a map folder with its own spawnpoints.lua (vanilla's town folders, such
+--     as "West Point, KY"): one stop, named by the folder's map.info title.
+-- Each stop sits at the region's most central spawn point. Spawn points are
+-- usually inside houses, so riders are put on the nearest open ground.
+-- A folder with no spawn data gets one stop at its map.info centre (zoomX/Y).
+-- A world with stops of its own (registered with addStop) gets none of these.
+
+-- Old-style spawn points (worldX/worldY plus posX/posY) count in 300-tile cells.
+local OLD_CELL = 300
+local function cellSize() return OLD_CELL end
+
+-- All points of a spawn file, as { x, y } in world tiles.
+local function spawnPointsOf(file)
+	local saved = SpawnPoints
+	SpawnPoints = nil
+	local ok = pcall(reloadLuaFile, file)
+	local fn = SpawnPoints
+	SpawnPoints = saved
+	if not ok or type(fn) ~= "function" then return {} end
+	local ok2, byProfession = pcall(fn)
+	if not ok2 or type(byProfession) ~= "table" then return {} end
+	local out = {}
+	for _, list in pairs(byProfession) do
+		if type(list) == "table" then
+			for _, p in ipairs(list) do
+				local x, y = tonumber(p.posX), tonumber(p.posY)
+				if x and y then
+					if p.worldX and p.worldY then
+						x = tonumber(p.worldX) * cellSize() + x
+						y = tonumber(p.worldY) * cellSize() + y
+					end
+					table.insert(out, { x = math.floor(x), y = math.floor(y) })
+				end
+			end
+		end
+	end
+	return out
+end
+M.spawnPointsOf = spawnPointsOf
+
+-- The point nearest the median of all points: central, and always a real spawn point.
+local function centralPoint(points)
+	if #points == 0 then return nil end
+	local xs, ys = {}, {}
+	for i, p in ipairs(points) do xs[i], ys[i] = p.x, p.y end
+	table.sort(xs); table.sort(ys)
+	local mx, my = xs[math.floor((#xs + 1) / 2)], ys[math.floor((#ys + 1) / 2)]
+	local best, bestD
+	for _, p in ipairs(points) do
+		local d = (p.x - mx) ^ 2 + (p.y - my) ^ 2
+		if not bestD or d < bestD then best, bestD = p, d end
+	end
+	return best
+end
+M.centralPoint = centralPoint
+
+-- The spawn regions of one map folder: { { name, file } }.
+local function regionsOf(dir)
+	local base = "media/maps/" .. dir .. "/"
+	if fileExists(base .. "spawnregions.lua") then
+		local saved = SpawnRegions
+		SpawnRegions = nil
+		local ok = pcall(reloadLuaFile, base .. "spawnregions.lua")
+		local fn = SpawnRegions
+		SpawnRegions = saved
+		if ok and type(fn) == "function" then
+			local ok2, list = pcall(fn)
+			if ok2 and type(list) == "table" then
+				local out = {}
+				for _, r in ipairs(list) do
+					if r.name and r.file then table.insert(out, { name = r.name, file = r.file }) end
+				end
+				if #out > 0 then return out end
+			end
+		end
+	end
+	if fileExists(base .. "spawnpoints.lua") then
+		local ok, info = pcall(getMapInfo, dir)
+		return { { name = ok and info and info.title or dir, file = base .. "spawnpoints.lua" } }
+	end
+	return {}
+end
+M.regionsOf = regionsOf
+
+local function addAutoStops(dir)
+	local n = 0
+	for _, r in ipairs(regionsOf(dir)) do
+		local p = centralPoint(spawnPointsOf(r.file))
+		if p then
+			M.addStop{ id = "auto:" .. dir .. ":" .. r.name, name = r.name, map = dir,
+				x = p.x, y = p.y, lines = M.lineOrder, auto = true }
+			n = n + 1
+		end
+	end
+	if n == 0 then
+		local ok, info = pcall(getMapInfo, dir)
+		local x, y = ok and info and tonumber(info.zoomX), ok and info and tonumber(info.zoomY)
+		if x and y and (x ~= 0 or y ~= 0) then
+			M.addStop{ id = "auto:" .. dir, name = (info.title or dir), map = dir,
+				x = math.floor(x), y = math.floor(y), lines = M.lineOrder, auto = true }
+			n = 1
+		end
+	end
+	return n
+end
+
 local autoDone = false
 function M.ensureAutoStops()
 	if autoDone or sv("AutoStops", true) == false then return end
-	local dirs = getLotDirectories and getLotDirectories()
-	if not dirs or dirs:size() == 0 then return end
+	local worlds = M.worlds().list
+	if #worlds == 0 or (#worlds == 1 and #worlds[1].dirs == 0) then return end
 	autoDone = true
 	local covered = {}
 	for _, id in ipairs(M.stopOrder) do covered[M.stops[id].map] = true end
-	for i = 0, dirs:size() - 1 do
-		local dir = dirs:get(i)
-		if not covered[dir] then
-			local ok, info = pcall(getMapInfo, dir)
-			local x, y = ok and info and tonumber(info.zoomX), ok and info and tonumber(info.zoomY)
-			if x and y and (x ~= 0 or y ~= 0) then
-				M.addStop{ id = "auto:" .. dir, name = (info.title or dir), map = dir,
-					x = math.floor(x), y = math.floor(y), lines = M.lineOrder, auto = true }
-			end
+	for _, w in ipairs(worlds) do
+		local has = false
+		for _, d in ipairs(w.dirs) do if covered[d] then has = true end end
+		if not has then
+			for _, dir in ipairs(w.dirs) do addAutoStops(dir) end
 		end
 	end
 end
@@ -159,14 +317,14 @@ local function hasLine(stop, lineId)
 end
 M.hasLine = hasLine
 
--- Stops on this line you can ride to from `from`.
+-- Stops on this line you can ride to from `from`, in this world or another.
 function M.destinations(from, lineId)
 	M.ensureAutoStops()
 	local out, maps = {}, M.loadedMaps()
 	local sameMap = sv("SameMapTrips", false)
 	for _, id in ipairs(M.stopOrder) do
 		local s = M.stops[id]
-		if s ~= from and hasLine(s, lineId) and M.stopLoaded(s, maps)
+		if s ~= from and hasLine(s, lineId) and M.reach(s, maps)
 			and (sameMap or s.map ~= from.map) then
 			table.insert(out, s)
 		end
@@ -195,10 +353,39 @@ function M.canRide(from, to, lineId)
 	if not M.enabled() then return false, "IGUI_MapToMapBus_Off" end
 	if not from or not to or not M.lines[lineId] then return false, "IGUI_MapToMapBus_NoRoute" end
 	if not hasLine(from, lineId) or not hasLine(to, lineId) then return false, "IGUI_MapToMapBus_NoRoute" end
-	if not M.stopLoaded(to) then return false, "IGUI_MapToMapBus_NotInWorld" end
+	if not M.reach(to) then return false, "IGUI_MapToMapBus_NotInWorld" end
 	if to.map == from.map and not sv("SameMapTrips", false) then return false, "IGUI_MapToMapBus_NoRoute" end
 	if not M.isBoarding(lineId) then return false, "IGUI_MapToMapBus_NotHere" end
 	return true
+end
+
+-- Trip length ----------------------------------------------------------------
+-- Stops may say where they are in the real world (lat, lon in degrees). Then a
+-- ride takes the great-circle distance at the bus speed, plus half an hour of
+-- stops. Within one map without coordinates, a tile is a metre. Otherwise the
+-- sandbox ride length is used. The clock moves forward by this on arrival.
+
+local EARTH_KM = 6371
+
+function M.distanceKm(a, b)
+	if a.lat and a.lon and b.lat and b.lon then
+		local r = math.pi / 180
+		local dlat, dlon = (b.lat - a.lat) * r, (b.lon - a.lon) * r
+		local h = math.sin(dlat / 2) ^ 2 + math.cos(a.lat * r) * math.cos(b.lat * r) * math.sin(dlon / 2) ^ 2
+		return 2 * EARTH_KM * math.asin(math.min(1, math.sqrt(h)))
+	end
+	if a.map == b.map then
+		local dx, dy = a.x - b.x, a.y - b.y
+		return math.sqrt(dx * dx + dy * dy) / 1000
+	end
+	return nil
+end
+
+function M.tripHours(from, to)
+	local km = from and to and M.distanceKm(from, to)
+	if not km then return math.max(0, tonumber(sv("TravelHours", 6)) or 6) end
+	local speed = math.max(10, tonumber(sv("BusSpeed", 70)) or 70)
+	return km / speed + 0.5
 end
 
 function M.countFare(player)

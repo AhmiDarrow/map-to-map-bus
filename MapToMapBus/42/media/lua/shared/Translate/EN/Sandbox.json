@@ -10,8 +10,8 @@
     "Sandbox_MapToMapBus_ArrivalHour_tooltip": "Hour of the day (0-23) the bus pulls in.",
     "Sandbox_MapToMapBus_WaitHours": "Hours at the stop",
     "Sandbox_MapToMapBus_WaitHours_tooltip": "How long the bus waits before it leaves without you.",
-    "Sandbox_MapToMapBus_TravelHours": "Ride length (hours)",
-    "Sandbox_MapToMapBus_TravelHours_tooltip": "Hours of hunger, thirst, tiredness and boredom the ride costs. The clock does not move.",
+    "Sandbox_MapToMapBus_TravelHours": "Ride length without coordinates (hours)",
+    "Sandbox_MapToMapBus_TravelHours_tooltip": "Used when the stops don't say where they are in the real world. Otherwise the ride takes the real distance at the bus speed. The clock moves forward by the ride.",
     "Sandbox_MapToMapBus_FareItem": "Fare item",
     "Sandbox_MapToMapBus_FareItem_tooltip": "Full item type the driver takes, for example Base.Money.",
     "Sandbox_MapToMapBus_FareCount": "Fare amount",
@@ -33,5 +33,9 @@
     "Sandbox_MapToMapBus_MegabustOffset_tooltip": "Days after the first bus day this line starts calling.",
     "Sandbox_MapToMapBus_Trailwaze": "Trailwaze line",
     "Sandbox_MapToMapBus_TrailwazeOffset": "Trailwaze day shift",
-    "Sandbox_MapToMapBus_TrailwazeOffset_tooltip": "Days after the first bus day this line starts calling."
+    "Sandbox_MapToMapBus_TrailwazeOffset_tooltip": "Days after the first bus day this line starts calling.",
+    "Sandbox_MapToMapBus_BusSpeed": "Bus speed (km/h)",
+    "Sandbox_MapToMapBus_BusSpeed_tooltip": "Average speed, stops included. The ride takes the real distance between stops at this speed, and the clock moves forward by that much.",
+    "Sandbox_MapToMapBus_MinRideSeconds": "Shortest ride (seconds)",
+    "Sandbox_MapToMapBus_MinRideSeconds_tooltip": "The ride screen stays up at least this long, however fast the new map loads."
 }

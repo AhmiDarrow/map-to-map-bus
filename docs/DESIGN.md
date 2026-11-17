@@ -88,6 +88,54 @@ A server can't reload one player's world. On a server, mounts are fixed at start
   - Can Lua change the list itself? `getWorld():setMap(list)`, then save, then reload.
   - If the game writes `Core.gameMap` back to `map_ver.bin` on save, rides to maps that don't overlap need no Java at all.
 
+## Java mount, in-game test 3 (2026-11-16): a full ride passed
+
+- **Setup:** a fresh copy of the Kentucky-only save (`Rising/MTMB-test3-KY`), with ZombieBuddy, SpringfieldMO and MapToMapBus (jar approved). A test helper kept the bus at the stop and started the player at the Muldraugh stop.
+- **What happened:** the player rode the Slow Hound from Muldraugh to Springfield's Park Central Square.
+  1. The ticket office took the fare.
+  2. Java `addMaps` put `Springfield, Missouri` at the front of the save's map list.
+  3. The game saved and quit.
+  4. The main menu loaded the same save again by itself.
+  5. `ZoneImport` (hooked on `IsoMetaGrid.processZones`) found Springfield had no saved zones and imported 147,922 zones of the kinds a load wipes.
+  6. The player arrived at 51743, 47543.
+- **Bugs found and fixed on the way:**
+  - In single player `sendServerCommand` does nothing, so the ticket office now replies through `triggerEvent("OnServerCommand", ...)`.
+  - `LuaCaller.pcallvoid` has several three-argument overloads; Java now picks the one taking (KahluaThread, Object, Object).
+  - `HaloTextHelper.addText(player, text, color)` does not exist in Build 42; the calls now use `addGoodText` and `addBadText`.
+- **Not yet confirmed in game:** parked cars in Springfield. Parking stalls are vehicle zones, which `getZonesAt` does not list.
+- **What players see:** going back to the main menu reloads every mod's Lua, which took minutes with 192 mods, and then Springfield loads. The ride screen has to cover all of it; see "Loading screen" in the plan.
+
+## Findings about Build 42 maps
+
+- **Biome maps decide forest, town and farm areas.** Build 42 takes them from per-map biome images (`media/maps/<map>/maps/biomemap_X_Y.png`), not from `objects.lua`; vanilla's Lua loader skips those zone kinds. It also fills a map's empty ground squares with generated terrain from them.
+- **A map with no biome images is forest everywhere.** Springfield has none, so its empty ground gets generated forest in every save. That is Springfield's to fix, not the bus mod's.
+
+## Fast switchover (test 4, 2026-11-16)
+
+- **What the game does now:** in-place reload. Save, then `IngameState.exit()` with the save's mods copied into the "default" list for that one reload. `IngameState.redirectState` is set to `GameLoadingState`, so there is no main menu and no second reload. "Click to start" is pressed for the rider.
+- **Timings with 192 mods:**
+  - Exit with one mod reload: 2 min 4 s.
+  - World load to zone import: 56 s.
+  - Zone import to in game: 23 s.
+  - Total: about 3 min 24 s. The old route had a second full mod reload and the main menu on top of this.
+- **Skipping the Lua reload entirely is unsafe.** Loot distributions merge twice, mod data tables are orphaned, old-world objects stay alive in Lua, and UI singletons go stale.
+
+## Ride screen (plan)
+
+The design preview is `docs/ride-screen-preview.html`: a sprite-stacked bus, zombies to dodge and run over, and the game's look.
+
+**Drawing during `exit()`.** The game presents frames from synchronous code with `Core.StartFrame/EndFrame/StartFrameUI → SpriteRenderer.renderi → EndFrameUI`; its own fades do exactly this. While it draws, `UIManager.useUiFbo` is off.
+- **Hook:** draw from the per-file Lua load (`LuaManager.RunLuaInternal`), at most every ~33 ms. Never draw while the game is inside its own frame.
+- **Progress:** `LuaManager.loaded.size()`, saved when the ride is armed, is the exact total number of files to reload.
+
+**Drawing during `GameLoadingState`.** An opaque overlay at the end of each frame (`Core.EndFrameUI`).
+- **Progress:** `GameLoadingState.gameLoadingString`, plus a counter on `IsoMetaGrid$MetaGridLoaderThread.loadCell` out of the metagrid's cell count.
+
+**Rules:**
+- **Fonts:** the game's fonts are destroyed and rebuilt mid-reload, so the screen loads its own `AngelCodeFont` before the ride and keeps it.
+- **No Lua or `getText`** during the reload; the screen's strings are set at departure.
+- **Game thread only.** Never call GL directly.
+
 ## Build order
 
 1. Spike for risk 1.

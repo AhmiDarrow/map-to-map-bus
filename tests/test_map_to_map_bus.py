@@ -55,10 +55,34 @@ function getMapInfo(dir) return MAPINFO[dir] end
 ACTIVE = List({ "MapToMapBus" })
 function getActivatedMods() return ACTIVE end
 function isServer() return false end
+function isClient() return false end
 
+-- Map files the auto-stop code may read: FILES[path] = Lua source.
+FILES = {}
+function fileExists(path) return FILES[path] ~= nil end
+function reloadLuaFile(path) local f = assert(loadstring(FILES[path])); f() end
+
+-- World groups as the new-game screen sees them; nil = no MapGroups (fallback).
+GROUPS = nil
+MapGroups = { new = function()
+    if not GROUPS then error("no groups") end
+    local g = {}
+    function g:createGroups() end
+    function g:getNumberOfGroups() return #GROUPS end
+    function g:getMapDirectoriesInGroup(i) return List(GROUPS[i + 1]) end
+    return g
+end }
+
+-- As in the game: sendServerCommand only works on a server; in single player
+-- replies have to be fired at OnServerCommand directly.
 SENT = {}
+SERVER_SENT = 0
 function sendServerCommand(player, module, command, args)
-    table.insert(SENT, { module = module, command = command, args = args })
+    if isServer() then table.insert(SENT, { module = module, command = command, args = args }) end
+    SERVER_SENT = SERVER_SENT + 1
+end
+function triggerEvent(name, module, command, args)
+    if name == "OnServerCommand" then table.insert(SENT, { module = module, command = command, args = args }) end
 end
 function sendRemoveItemFromContainer() end
 
@@ -201,6 +225,142 @@ def test_ticket_office():
     lua.execute("setClock(9, 2, 10)")
     cmd, why, _ = ride(51740, 47543, 15)
     check(cmd == "denied" and why == "IGUI_MapToMapBus_NotHere", "no bus on day 2")
+
+
+KY_GROUP = "{ 'Brandenburg, KY', 'West Point, KY', 'Muldraugh, KY' }"
+
+
+def test_other_worlds_need_java():
+    lua, req = runtime()
+    lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Testville' }} }}")
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("mul = MapToMapBus.stops['ky_muldraugh']; tv = MapToMapBus.stops['tv_depot']")
+    check(e("MapToMapBus.reach(tv)") is None, "without the Java side another world is out of reach")
+    lua.execute("MapToMapBusJava = { check = function() return '' end, addMaps = function() return '' end }")
+    check(e("MapToMapBus.reach(tv)") == "addable", "with the Java side another world is addable")
+    names = sorted(str(s.name) for s in e("MapToMapBus.destinations(mul, 'SlowHound')").values())
+    check("Testville Depot" in names, "Slow Hound from Muldraugh offers Testville, a map not in the save")
+    dirs = list(e("MapToMapBus.worldDirs('Testville')").values())
+    check([str(d) for d in dirs] == ["Testville"], "a ride adds the destination's whole world group")
+    lua.execute("isClient = function() return true end")
+    check(e("MapToMapBus.reach(tv)") is None, "no adding maps in multiplayer")
+
+
+def test_ticket_office_other_world():
+    lua, req = runtime()
+    lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Testville' }} }}")
+    load_all(lua, req)
+    lua.execute("MapToMapBusJava = { check = function() return '' end, addMaps = function() return '' end }")
+    lua.execute("setClock(9, 1, 10); SENT = {}; P = makePlayer(10618, 9795, 15)")
+    lua.execute("fire('OnClientCommand', 'MapToMapBus', 'ride', P, { from = 'ky_muldraugh', to = 'tv_depot', line = 'SlowHound' })")
+    last = lua.eval("SENT[#SENT]")
+    check(str(last.command) == "depart" and lua.eval("P.money()") == 5,
+          "ride to a world not in the save departs and takes the fare")
+
+
+def test_auto_stops_for_unloaded_world():
+    lua, req = runtime()
+    lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Otherton Map' }} }}")
+    lua.execute("MAPINFO['Otherton Map'] = { title = 'Otherton', zoomX = 30000, zoomY = 1000 }")
+    load_all(lua, req)
+    lua.execute("MapToMapBus.ensureAutoStops()")
+    s = lua.eval("MapToMapBus.stops['auto:Otherton Map']")
+    check(s is not None and str(s.name) == "Otherton", "a world not in the save still gets its automatic stop")
+    check(lua.eval("MapToMapBus.stops['auto:West Point, KY']") is None,
+          "no automatic stops in a world that has its own (Kentucky)")
+
+
+def test_zone_import():
+    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(r"""
+        CALLS = {}
+        local function rec(kind) return function(...) table.insert(CALLS, kind) return kind == 'vehicles' and {} or nil end end
+        local world = { registerZone = rec('zone'), registerVehiclesZone = function(_, ...) table.insert(CALLS, 'vehicles') return {} end,
+                        registerAnimalZone = rec('animal'), checkVehiclesZones = function() end,
+                        getMetaGrid = function() return { registerGeometryZone = rec('geometry'), registerWorldGenZone = rec('worldgen') } end }
+        world.registerZone = function(_, ...) table.insert(CALLS, 'zone') end
+        world.registerAnimalZone = function(_, ...) table.insert(CALLS, 'animal') end
+        function getWorld() return world end
+        function fileExists(f) return f == 'media/maps/Testville/objects.lua' end
+        function reloadLuaFile(f)
+            objects = {
+                { type = 'TownZone', x = 0, y = 0, z = 0, width = 300, height = 300 },
+                { type = 'ParkingStall', x = 5, y = 5, z = 0, width = 3, height = 5 },
+                { type = 'Animal', x = 9, y = 9, z = 0, width = 4, height = 4, properties = {} },
+                { type = 'Region', name = 'Downtown', x = 0, y = 0, z = 0, width = 50, height = 50 },
+                { type = 'Mannequin', x = 1, y = 1, z = 0, width = 1, height = 1 },
+                { type = 'Nav', x = 0, y = 0, z = 0, width = 9, height = 9 },
+            }
+        end
+        table.wipe = function(t) for k in pairs(t) do t[k] = nil end end
+    """)
+    lua.execute((LUA / "server" / "MapToMapBus" / "MapToMapBus_Zones.lua").read_text(encoding="utf-8"))
+    lua.execute("MapToMapBus_ImportZones('Testville')")
+    calls = sorted(str(c) for c in lua.eval("CALLS").values())
+    check(calls == ["animal", "vehicles", "zone"],
+          "zone import re-adds parking, animal and region zones; skips town, nav and mannequin")
+
+
+def test_trip_hours():
+    lua, req = runtime()
+    load_all(lua, req, "{ TravelHours = 5 }")
+    e = lua.eval
+    lua.execute("mul = MapToMapBus.stops['ky_muldraugh']; wp = MapToMapBus.stops['ky_westpoint']; tv = MapToMapBus.stops['tv_depot']")
+    lua.execute("sq = { map = 'Springfield, Missouri', x = 51740, y = 47543, lat = 37.2089, lon = -93.2924 }")
+    km = e("MapToMapBus.distanceKm(mul, sq)")
+    check(600 < km < 700, f"Muldraugh to Springfield's Square is {km:.0f} km by great circle")
+    h = e("MapToMapBus.tripHours(mul, sq)")
+    check(abs(h - (km / 70 + 0.5)) < 1e-6, f"at 70 km/h plus half an hour of stops that is {h:.1f} h")
+    check(e("MapToMapBus.tripHours(tv, mul)") == 5, "no coordinates on one side: the sandbox ride length")
+    lua.execute("a = { map = 'M', x = 0, y = 0 }; b = { map = 'M', x = 3000, y = 4000 }")
+    check(abs(e("MapToMapBus.distanceKm(a, b)") - 5) < 1e-9, "same map without coordinates: a tile is a metre")
+    lua.execute("SandboxVars.MapToMapBus.BusSpeed = 100")
+    check(abs(e("MapToMapBus.tripHours(mul, sq)") - (km / 100 + 0.5)) < 1e-6, "the bus speed option changes the trip")
+
+
+def test_spawn_region_stops():
+    lua, req = runtime()
+    lua.execute("GROUPS = { { 'Muldraugh, KY' }, { 'Otherton Map' }, { 'Oldtown' }, { 'Bareland' } }")
+    lua.execute(r"""
+        SpawnRegions = function() return "the game's own" end
+        SpawnPoints = 'untouched'
+        -- a map mod with spawnregions.lua and two regions
+        FILES['media/maps/Otherton Map/spawnregions.lua'] = [[
+            function SpawnRegions() return {
+                { name = 'Otherton', file = 'media/maps/Otherton Map/spawn_a.lua' },
+                { name = 'Little Otherton', file = 'media/maps/Otherton Map/spawn_b.lua' },
+            } end ]]
+        FILES['media/maps/Otherton Map/spawn_a.lua'] = [[
+            function SpawnPoints() return {
+                unemployed = { { posX = 100, posY = 100, posZ = 0 }, { posX = 110, posY = 104, posZ = 0 }, { posX = 900, posY = 900, posZ = 0 } },
+                chef = { { posX = 104, posY = 102, posZ = 0 } },
+            } end ]]
+        FILES['media/maps/Otherton Map/spawn_b.lua'] = [[
+            function SpawnPoints() return { unemployed = { { posX = 5000, posY = 6000, posZ = 0 } } } end ]]
+        -- a vanilla-style town folder: its own spawnpoints.lua, old-style cells
+        FILES['media/maps/Oldtown/spawnpoints.lua'] = [[
+            function SpawnPoints() return { unemployed = { { worldX = 2, worldY = 3, posX = 10, posY = 20, posZ = 0 } } } end ]]
+        MAPINFO['Oldtown'] = { title = 'Old Town, KY' }
+        -- no spawn data at all: map centre
+        MAPINFO['Bareland'] = { title = 'Bareland', zoomX = 7000, zoomY = 8000 }
+    """)
+    load_all(lua, req)
+    lua.execute("MapToMapBus.ensureAutoStops()")
+    st = lambda i: lua.eval(f"MapToMapBus.stops[{i!r}]")
+    a = st("auto:Otherton Map:Otherton")
+    check(a is not None and str(a.name) == "Otherton" and (a.x, a.y) == (104, 102),
+          "spawnregions.lua: a stop per region, at its most central spawn point")
+    b = st("auto:Otherton Map:Little Otherton")
+    check(b is not None and (b.x, b.y) == (5000, 6000) and str(b.map) == "Otherton Map", "second region gets its own stop")
+    o = st("auto:Oldtown:Old Town, KY")
+    check(o is not None and (o.x, o.y) == (610, 920), "town folder with spawnpoints.lua: one stop, map.info title, old-style cells")
+    c = st("auto:Bareland")
+    check(c is not None and (c.x, c.y) == (7000, 8000), "no spawn data: one stop at the map.info centre")
+    check(st("auto:Otherton Map") is None, "no map-centre stop where spawn regions exist")
+    check(str(lua.eval("SpawnRegions()")) == "the game's own" and str(lua.eval("SpawnPoints")) == "untouched",
+          "the global SpawnRegions and SpawnPoints are left as they were")
+    check(lua.eval("MapToMapBus.stops['auto:Muldraugh, KY']") is None, "Kentucky has its own stops, so none are added")
 
 
 if __name__ == "__main__":
