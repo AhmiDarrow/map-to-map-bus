@@ -100,13 +100,21 @@ local function protect(p, on)
 	pcall(function() p:setGodMod(on or trip.wasGod) end)
 end
 
-local function refund(p, lineId)
-	local itemType, count = M.fare(lineId)
-	if count > 0 then pcall(function() p:getInventory():AddItems(itemType, count) end) end
+-- The fare is taken and given back by the ticket office (server side, so a
+-- server's inventory agrees), by the ticket it issued. Once per ticket.
+local function refund(p, ticket)
+	if not ticket or (trip and trip.refunded) then return end
+	if trip and trip.ticket == ticket then trip.refunded = true end
+	sendClientCommand(p, M.MOD_ID, "refund", { ticket = ticket, playerNum = p:getPlayerNum() })
+end
+
+local function closeTicket(p, ticket)
+	if ticket then sendClientCommand(p, M.MOD_ID, "done", { ticket = ticket, playerNum = p:getPlayerNum() }) end
 end
 
 local function stopTrip(p)
 	protect(p, false)
+	if trip and not trip.refunded then closeTicket(p, trip.ticket) end
 	trip = nil
 	Events.OnTick.Remove(onTick)
 end
@@ -135,7 +143,7 @@ local function finish(p, ok, reason)
 	if trip.java then MapToMapBusJava.arrived(not ok) end
 	trip.ok = ok
 	if not ok then
-		refund(p, trip.line and trip.line.id)
+		refund(p, trip.ticket)
 		HaloTextHelper.addBadText(p, getText(reason or "IGUI_MapToMapBus_AddFailed"))
 	end
 	if trip.java and MapToMapBusJava.screenUp() then
@@ -196,8 +204,14 @@ onTick = function()
 	if not ok and trip then
 		print("[MapToMapBus] ride stopped by an error: " .. tostring(err))
 		local p = trip.player
-		pcall(finish, p, false, "IGUI_MapToMapBus_AddFailed")
-		if trip and trip.phase ~= "landed" then stopTrip(p) end
+		-- A ride that already got there keeps its fare; one that didn't is
+		-- refunded once. Either way the rider is let go now.
+		if not trip.ok then
+			pcall(refund, p, trip.ticket)
+			pcall(function() HaloTextHelper.addBadText(p, getText("IGUI_MapToMapBus_AddFailed")) end)
+		end
+		if trip.java then pcall(function() MapToMapBusJava.arrived(not trip.ok) end) end
+		stopTrip(p)
 	end
 end
 
@@ -206,20 +220,22 @@ local function mapTitle(dir, fallback)
 	return ok and info and info.title or fallback
 end
 
-local function depart(player, stop, line, from)
+local function depart(player, stop, line, from, ticket)
 	if trip then
-		-- Already riding: this second ticket was paid for, so give it back.
-		return refund(player, line.id)
+		-- Already riding (the office refuses a second ticket, but be safe): give it back.
+		return sendClientCommand(player, M.MOD_ID, "refund", { ticket = ticket, playerNum = player:getPlayerNum() })
 	end
 	local java = MapToMapBusJava ~= nil
 	local loaded = M.stopLoaded(stop)
 	if not loaded and not java then
-		refund(player, line.id)
+		sendClientCommand(player, M.MOD_ID, "refund", { ticket = ticket, playerNum = player:getPlayerNum() })
 		return HaloTextHelper.addBadText(player, getText("IGUI_MapToMapBus_NeedJava"))
 	end
 	trip = { player = player, stop = stop, line = line, phase = "board", t = 0, java = java, mount = not loaded,
-		hours = M.tripHours(from, stop) }
+		hours = M.tripHours(from, stop), ticket = ticket }
 	protect(player, true)
+	-- From here the ride's own tick ends it, whatever happens below.
+	Events.OnTick.Add(onTick)
 	if java then
 		-- The ride screen gets its words now, in the player's language.
 		local fromName = from and mapTitle(from.map, from.name) or ""
@@ -237,7 +253,6 @@ local function depart(player, stop, line, from)
 		overlay:addToUIManager()
 		trip.overlay = overlay
 	end
-	Events.OnTick.Add(onTick)
 end
 
 local function onServerCommand(module, command, args)
@@ -247,7 +262,7 @@ local function onServerCommand(module, command, args)
 	if not player then return end
 	if command == "depart" then
 		local stop, line = M.stops[args.to], M.lines[args.line]
-		if stop and line then depart(player, stop, line, M.stops[args.from]) end
+		if stop and line then depart(player, stop, line, M.stops[args.from], args.ticket) end
 	elseif command == "denied" then
 		HaloTextHelper.addBadText(player, getText(args.reason or "IGUI_MapToMapBus_NoRoute"))
 	end

@@ -37,7 +37,7 @@
     "Sandbox_MapToMapBus_MinRideSeconds": "Shortest ride (seconds)",
     "Sandbox_MapToMapBus_MinRideSeconds_tooltip": "The ride screen stays up at least this long, however fast the new map loads.",
     "Sandbox_MapToMapBus_LocalLines": "Local lines",
-    "Sandbox_MapToMapBus_LocalLines_tooltip": "On, the local lines (Slow Hound, Trailwaze) run between a map's towns and its hub. Off, buses only go to other maps: Doxson Sprint hub to hub, Megabust from its link towns.",
+    "Sandbox_MapToMapBus_LocalLines_tooltip": "On, the local lines (Slow Hound, Trailwaze) run between the stops on their route within a map, the hub among them. Off, buses only go to other maps: Doxson Sprint hub to hub, Megabust from its link towns.",
     "Sandbox_MapToMapBus_ArrivalGraceSeconds": "Arrival grace (seconds)",
     "Sandbox_MapToMapBus_ArrivalGraceSeconds_tooltip": "After a ride, zombies don't notice the rider and nothing can hurt them for this long, to get their bearings at the new stop. 0 turns it off.",
     "Sandbox_MapToMapBus_SlowHoundFare": "Slow Hound: fare",

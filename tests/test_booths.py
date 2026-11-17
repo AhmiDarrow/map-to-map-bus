@@ -46,7 +46,7 @@ function makeSquare(x, y, z)
     function sq:getZ() return self.z end
     function sq:getFloor() return self.floor end
     function sq:isOutside() return true end
-    function sq:getVehicleContainer() return nil end
+    function sq:getVehicleContainer() return self.vehicle end
     function sq:getMovingObjects() return List(self.movers or {}) end
     function sq:getObjects() return List(self.objs) end
     function sq:AddTileObject(o) table.insert(self.objs, o) end
@@ -63,7 +63,7 @@ end }
 function getCell() return CELL end
 STORE = STORE or {}
 ModData = { getOrCreate = function(k) STORE[k] = STORE[k] or {} return STORE[k] end,
-            exists = function(k) return STORE[k] ~= nil end, transmit = function() end }
+            exists = function(k) return STORE[k] ~= nil end, transmit = function() SENDS = (SENDS or 0) + 1 end }
 PLAYER = { getX = function() return 51740 end, getY = function() return 47543 end, getZ = function() return 0 end }
 function getNumActivePlayers() return 1 end
 function getSpecificPlayer() return PLAYER end
@@ -145,6 +145,46 @@ def test_registered_spot():
     lua.execute("fire('EveryOneMinute')")
     b = e("ModData.getOrCreate('MapToMapBus').booths.tv_blocked")
     h.check(b is not None and not (b.x == 51740 and b.y == 47540), "a blocked registered spot falls back to a nearby search")
+
+
+def test_cars_in_the_bay():
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("""
+        function car(used)
+            REMOVED = REMOVED or {}
+            local v = { used = used }
+            function v:isPreviouslyEntered() return self.used end
+            function v:isPreviouslyMoved() return false end
+            function v:getDriver() return nil end
+            function v:getMaxPassengers() return 4 end
+            function v:getCharacter() return nil end
+            function v:permanentlyRemove() table.insert(REMOVED, self) end
+            return v
+        end
+        MapToMapBus.addStop{ id = 'tv_car', name = 'Car', map = 'Testville', x = 51700, y = 47552,
+            lines = { 'SlowHound' }, booth = { x = 51699, y = 47551, f = 'S' } }
+        PLAYER.getX = function() return 51700 end
+        MYCAR = car(true)
+        getCell():getGridSquare(51700, 47553, 0).vehicle = MYCAR""")
+    lua.execute("setClock(9, 0, 10); fire('EveryOneMinute')")
+    h.check(e("ModData.getOrCreate('MapToMapBus').booths.tv_car") is None and e("#REMOVED") == 0,
+            "a car someone has driven, parked in the bay: kept, and the booth waits")
+    lua.execute("getCell():getGridSquare(51700, 47553, 0).vehicle = car(false); fire('EveryOneMinute')")
+    h.check(e("ModData.getOrCreate('MapToMapBus').booths.tv_car") is not None and e("#REMOVED") == 1,
+            "a wreck the map left there: cleared, and the booth goes up")
+
+
+def test_quiet_when_nothing_changes():
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("setClock(9, 0, 10); fire('EveryOneMinute'); SENDS = 0")
+    # As on a server, where every change is sent to the players.
+    lua.execute("""isServer = function() return true end; sendServerCommand = function() end
+        getOnlinePlayers = function() return List({ PLAYER }) end""")
+    for _ in range(5):
+        lua.execute("fire('EveryOneMinute')")
+    h.check((e("SENDS") or 0) == 0, "no bus due, none parked: nothing sent to players minute after minute")
 
 
 def test_kentucky_spots():

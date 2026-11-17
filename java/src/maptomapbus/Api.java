@@ -69,7 +69,6 @@ public final class Api {
         return RideScreen.up();
     }
 
-    /** Move the game clock forward by a trip's hours (see {@link Clock}). */
     /** Drop duplicate vehicle zones in one pass (the Lua zone importer's fallback). Returns how many. */
     public static int dedupeVehicleZones() {
         try {
@@ -80,6 +79,7 @@ public final class Api {
         }
     }
 
+    /** Move the game clock forward by a trip's hours (see {@link Clock}). */
     public static void advanceClock(double hours) {
         try {
             Clock.advance(hours);

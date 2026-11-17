@@ -105,6 +105,7 @@ function makePlayer(x, y, money)
     for i = 1, money do items[i] = { type = "Base.Money" } end
     local inv = {}
     function inv:getCountTypeRecurse(t) local n = 0 for _, it in ipairs(items) do if it.type == t then n = n + 1 end end return n end
+    function inv:AddItem(t) table.insert(items, { type = t }) return items[#items] end
     function inv:getFirstTypeRecurse(t)
         for _, it in ipairs(items) do if it.type == t then
             it.getContainer = function() return { DoRemoveItem = function(_, item)
@@ -238,11 +239,24 @@ def test_ticket_office():
         lua.execute(f"SENT = {{}}; P = makePlayer({x}, {y}, {money})")
         lua.execute(f"fire('OnClientCommand', 'MapToMapBus', 'ride', P, {{ from = '{frm}', to = '{to}', line = '{line}' }})")
         last = e("SENT[#SENT]")
-        return str(last.command), (str(last.args.reason) if last.args.reason else None), e("P.money()")
+        out = str(last.command), (str(last.args.reason) if last.args.reason else None), e("P.money()")
+        if out[0] == "depart" and close:
+            lua.execute("fire('OnClientCommand', 'MapToMapBus', 'done', P, { ticket = SENT[#SENT].args.ticket })")
+        return out
 
+    close = False
     lua.execute("setClock(9, 5, 10)")   # Megabust: first day 1, shifted four
     cmd, _, left = ride(51740, 47543, 15)
     check(cmd == "depart" and left == 5, "on time with 15 money: departs, fare of 10 taken")
+    ticket = e("SENT[#SENT].args.ticket")
+    lua.execute(f"fire('OnClientCommand', 'MapToMapBus', 'ride', P, {{ from = 'tv_depot', to = 'ky_muldraugh', line = 'Megabust' }})")
+    check(str(e("SENT[#SENT].args.reason")) == "IGUI_MapToMapBus_AlreadyRiding" and e("P.money()") == 5,
+          "a second ticket while the first is open: refused, nothing taken")
+    lua.execute(f"fire('OnClientCommand', 'MapToMapBus', 'refund', P, {{ ticket = {ticket} }})")
+    check(e("P.money()") == 15, "a refund gives the fare back, from the ticket office")
+    lua.execute(f"fire('OnClientCommand', 'MapToMapBus', 'refund', P, {{ ticket = {ticket} }})")
+    check(e("P.money()") == 15, "and only once")
+    close = True
     cmd, why, left = ride(51740, 47543, 4)
     check(cmd == "denied" and why == "IGUI_MapToMapBus_NoFare" and left == 4, "short of the fare: denied, nothing taken")
     cmd, why, _ = ride(51000, 47000, 15)
@@ -307,9 +321,9 @@ def test_zone_import():
         local function rec(kind) return function(...) table.insert(CALLS, kind) return kind == 'vehicles' and {} or nil end end
         local world = { registerZone = rec('zone'), registerVehiclesZone = function(_, ...) table.insert(CALLS, 'vehicles') return {} end,
                         registerAnimalZone = rec('animal'), checkVehiclesZones = function() end,
-                        getMetaGrid = function() return { registerGeometryZone = rec('geometry'), registerWorldGenZone = rec('worldgen') } end }
+                        getMetaGrid = function() return { registerGeometryZone = rec('geometry'), registerWorldGenZone = rec('worldgen'), registerAnimalZone = rec('animal') } end }
         world.registerZone = function(_, ...) table.insert(CALLS, 'zone') end
-        world.registerAnimalZone = function(_, ...) table.insert(CALLS, 'animal') end
+        world.registerAnimalZone = nil  -- IsoWorld has none: animal zones go on the meta grid
         function getWorld() return world end
         function fileExists(f) return f == 'media/maps/Testville/objects.lua' end
         function reloadLuaFile(f)
@@ -546,7 +560,9 @@ def test_news_and_timetable():
     lua.execute("setClock(9, 1, 10)")
     text = str(e("MapToMapBus.timetableText(MapToMapBus.stops['ky_louisville'])"))
     check("IGUI_MapToMapBus_TT_Hub" in text and "Doxson Sprint" in text, "Louisville's timetable says it is the hub and lists the express")
-    check("Muldraugh, KY" in text and "Every line" not in text, "and where the local lines go")
+    goes = [ln for ln in text.split(" <LINE> ") if ln.startswith("IGUI_MapToMapBus_TT_GoesTo")]
+    check(any("Muldraugh, KY" in g for g in goes) and not any("Ekron, KY" in g and "Muldraugh" in g for g in goes),
+          "and where each local line goes from there (Slow Hound to Muldraugh; Ekron only on the Trailwaze)")
     lua.execute("fire('OnServerCommand', 'MapToMapBus', 'news', { line = 'Megabust', ['until'] = 12, stops = 4 })")
     text = str(e("MapToMapBus.timetableText(MapToMapBus.stops['ky_louisville'])"))
     check("IGUI_MapToMapBus_News Megabust 12:00 4" in text, "the latest bus news shows in the timetable")

@@ -41,7 +41,10 @@ function M.applyBooths()
 	if not ModData.exists("MapToMapBus") then return end
 	local booths = M.siteData().booths
 	for id, stop in pairs(M.stops) do
-		if booths[id] and booths[id] ~= stop.booth then M.applyBooth(stop, booths[id]) end
+		local b = booths[id]
+		if b and (not stop.booth or stop.booth.x ~= b.x or stop.booth.y ~= b.y or stop.booth.f ~= b.f) then
+			M.applyBooth(stop, b)
+		end
 	end
 end
 
@@ -53,7 +56,18 @@ function M.ensureAutoStops()
 	if #M.stopOrder ~= before then M.applyBooths() end
 end
 
-Events.OnInitGlobalModData.Add(function() M.applyBooths() end)
+Events.OnInitGlobalModData.Add(function()
+	if isClient() then ModData.request("MapToMapBus") end
+	M.applyBooths()
+end)
+
+-- On a server the booths live in the server's save; it sends them when they
+-- change, and on request. Keep the copy and move the stops to their kerbs.
+Events.OnReceiveGlobalModData.Add(function(key, data)
+	if key ~= "MapToMapBus" or type(data) ~= "table" then return end
+	ModData.add(key, data)
+	M.applyBooths()
+end)
 
 -- Is this world object part of a booth or a parked bus? Returns the stop.
 function M.objectStop(obj)

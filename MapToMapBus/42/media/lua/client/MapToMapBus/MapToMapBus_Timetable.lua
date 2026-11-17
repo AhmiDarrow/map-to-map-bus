@@ -33,6 +33,13 @@ local function onNews(module, command, args)
 end
 Events.OnServerCommand.Add(onNews)
 
+-- The parked bus's horn, sent by a server (in single player it plays directly).
+Events.OnServerCommand.Add(function(module, command, args)
+	if module ~= M.MOD_ID or command ~= "horn" or not args then return end
+	local sq = getCell():getGridSquare(args.x, args.y, args.z)
+	if sq then pcall(function() getSoundManager():PlayWorldSound("VehicleHornVan", sq, 0, 40, 1.0, false) end) end
+end)
+
 -- The timetable window ------------------------------------------------------
 
 local Timetable = ISCollapsableWindow:derive("MapToMapBusTimetable")
@@ -81,7 +88,8 @@ local function nextBusText(lineId)
 	local inDays = day - M.dayIndex()
 	local when = inDays == 0 and getText("IGUI_MapToMapBus_Today") or inDays == 1 and getText("IGUI_MapToMapBus_Tomorrow")
 		or getText("IGUI_MapToMapBus_InDays", inDays)
-	return getText("IGUI_MapToMapBus_TT_Next", when, hourText(arrive), hourText(arrive + wait), interval)
+	local every = interval == 1 and getText("IGUI_MapToMapBus_TT_Daily") or getText("IGUI_MapToMapBus_TT_EveryDays", interval)
+	return getText("IGUI_MapToMapBus_TT_Next", when, hourText(arrive), hourText(arrive + wait), every)
 end
 
 local function fareOf(lineId)

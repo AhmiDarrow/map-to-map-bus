@@ -37,17 +37,20 @@
     "IGUI_MapToMapBus_LaterDay": " %1 days later",
     "IGUI_MapToMapBus_NoClock": "Gets in at the hour you leave (rides take no time)",
     "IGUI_MapToMapBus_GraceNote": "Unnoticed for %1 s after you step off",
-    "IGUI_MapToMapBus_News": "Bus news: the %1 is in until %2, calling at %3 stops. Read a booth's timetable for where it goes.",
+    "IGUI_MapToMapBus_News": "Bus news: the %1 is in until %2, calling at %3 stops you can reach. Read a booth's timetable for where it goes.",
     "IGUI_MapToMapBus_TT_Open": "Timetable",
     "IGUI_MapToMapBus_TT_Title": "Timetable: %1",
     "IGUI_MapToMapBus_TT_Here": "Buses from %1",
     "IGUI_MapToMapBus_TT_Hub": "This is the hub: the express leaves here for other maps.",
     "IGUI_MapToMapBus_TT_InNow": "In now, leaves at %1.",
-    "IGUI_MapToMapBus_TT_Next": "Next bus %1, %2 to %3. Then every %4 days.",
+    "IGUI_MapToMapBus_TT_Next": "Next bus %1, %2 to %3. Then %4.",
     "IGUI_MapToMapBus_TT_Off": "Not running.",
     "IGUI_MapToMapBus_TT_GoesTo": "Goes to: %1",
     "IGUI_MapToMapBus_TT_Nowhere": "Nowhere you can reach from here right now.",
     "IGUI_MapToMapBus_TT_OtherMap": "on another map",
     "IGUI_MapToMapBus_TT_AllLines": "Every line's route",
-    "IGUI_MapToMapBus_TT_News": "Bus news"
+    "IGUI_MapToMapBus_TT_News": "Bus news",
+    "IGUI_MapToMapBus_AlreadyRiding": "You already have a ticket",
+    "IGUI_MapToMapBus_TT_Daily": "every day",
+    "IGUI_MapToMapBus_TT_EveryDays": "every %1 days"
 }

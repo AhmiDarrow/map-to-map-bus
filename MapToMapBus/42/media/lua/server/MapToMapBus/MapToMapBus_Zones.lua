@@ -37,7 +37,7 @@ local function registerEveryLoad(dir, v)
 	if v.type == "Mannequin" then
 		if needs(v, {}) then w:registerMannequinZone(v.name, v.type, v.x, v.y, v.z, v.width, v.height, v.properties) end
 	elseif v.type == "RoomTone" then
-		if needs(v, {}) then w:registerRoomTone(v.name, v.type, v.x, v.y, v.z, v.width, v.height, v.properties) end
+		-- Vanilla ignores room tones in objects.lua; roomtones.lua has them (below).
 	elseif v.type == "SpawnOrigin" then
 		w:registerSpawnOrigin(v.x, v.y, v.width, v.height, v.properties)
 	elseif v.type == "WaterFlow" then
@@ -59,7 +59,8 @@ local function register(v)
 		if v.geometry then
 			getWorld():getMetaGrid():registerGeometryZone(v.name, v.type, v.z, v.geometry, v.points, v.properties)
 		else
-			getWorld():registerAnimalZone(v.name, v.type, v.x, v.y, v.z, v.width, v.height, v.properties)
+			-- On the meta grid: IsoWorld has no registerAnimalZone (vanilla's call fails the same way).
+			getWorld():getMetaGrid():registerAnimalZone(v.name, v.type, v.x, v.y, v.z, v.width, v.height, v.properties)
 		end
 	elseif v.type == "Region" or v.type == "BuildingName" then
 		getWorld():registerZone(v.name, v.type, v.x, v.y, v.z, v.width, v.height)
@@ -81,7 +82,7 @@ end
 
 -- Map files fill a global table (objects, regions). It is borrowed for the
 -- read and put back as it was, and a broken file costs only its own zones.
-local function importFile(file, globalName, dir, live)
+local function importFile(file, globalName, dir, live, only)
 	if not fileExists(file) then return 0 end
 	local saved = _G[globalName]
 	_G[globalName] = {}
@@ -95,7 +96,13 @@ local function importFile(file, globalName, dir, live)
 	local n = 0
 	for _, v in ipairs(list) do
 		local fn = nil
-		if EVERY_LOAD[v.type] then
+		if only then
+			if v.type == only and v.type == "RoomTone" then
+				if needs(v, {}) then fn = function() getWorld():registerRoomTone(v.name, v.type, v.x, v.y, v.z, v.width, v.height, v.properties) end end
+			elseif v.type == only then
+				fn = function() registerEveryLoad(dir, v) end
+			end
+		elseif EVERY_LOAD[v.type] then
 			if live then fn = function() registerEveryLoad(dir, v) end end
 		elseif not BIOME[v.type] then
 			fn = function() register(v) end
@@ -113,6 +120,11 @@ function MapToMapBus_ImportZones(dir, live)
 	live = live == true
 	local n = importFile("media/maps/" .. dir .. "/objects.lua", "objects", dir, live)
 	n = n + importFile("media/maps/" .. dir .. "/regions.lua", "regions", dir, live)
+	if live then
+		-- What vanilla reads from a map's own files at every load (metazoneHandler).
+		n = n + importFile("media/maps/" .. dir .. "/roomtones.lua", "objects", dir, true, "RoomTone")
+		n = n + importFile("media/maps/" .. dir .. "/spawnOrigins.lua", "objects", dir, true, "SpawnOrigin")
+	end
 	-- The game's own duplicate check compares every vehicle zone with every
 	-- other; the Java side does the same in one pass.
 	if MapToMapBusJava and MapToMapBusJava.dedupeVehicleZones then

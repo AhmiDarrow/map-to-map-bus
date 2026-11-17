@@ -45,17 +45,22 @@ public final class ZoneFile {
 
     private static final Map<String, Thread> running = new ConcurrentHashMap<>();
     private static final Map<String, Object> results = new ConcurrentHashMap<>();   // List<Rec> or Throwable
+    /** Bumped by reset(): a worker from before it drops its result instead of keeping it alive. */
+    private static volatile int generation;
 
     /** Start reading a map's zone files on a worker thread. */
     static void preload(String dir, String folder) {
         if (running.containsKey(dir) || results.containsKey(dir)) return;
+        final int gen = generation;
         Thread t = new Thread(() -> {
             long t0 = System.currentTimeMillis();
             try {
                 List<Rec> recs = readMap(folder);
+                if (gen != generation) return;
                 results.put(dir, recs);
                 Log.info("read " + recs.size() + " zones for " + dir + " off the game thread in " + (System.currentTimeMillis() - t0) + " ms");
             } catch (Throwable e) {
+                if (gen != generation) return;
                 results.put(dir, e);
                 Log.info("could not read the zones of " + dir + " in Java (" + e.getMessage() + "); Lua will read them");
             } finally {
@@ -86,7 +91,9 @@ public final class ZoneFile {
         }
     }
 
+    /** Forget every preloaded map (a ride ended, failed, or the world closed). */
     static void reset() {
+        generation++;
         results.clear();
     }
 

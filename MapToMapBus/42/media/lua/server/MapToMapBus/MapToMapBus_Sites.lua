@@ -13,9 +13,17 @@ if isClient() then return end
 require "MapToMapBus/MapToMapBus_Booths"
 
 local M = MapToMapBus
--- Tiles around the stop's own spot: near first, then out to the sandbox Booth search.
+-- Tiles around the stop's own spot: near first, then out to the sandbox Booth
+-- search, capped to what is loaded around a player standing at the stop (the
+-- chunk map's half width, less the search's own margin).
+local function loadedReach()
+	local ok, w = pcall(function() return IsoChunkMap.ChunkGridWidth end)
+	w = ok and tonumber(w) or 13
+	return math.max(12, math.floor(w * 8 / 2) - 8)
+end
+
 local function searches()
-	local far = math.max(8, tonumber(M.option("BoothSearchTiles", 40)) or 40)
+	local far = math.min(math.max(8, tonumber(M.option("BoothSearchTiles", 40)) or 40), loadedReach())
 	return far > 24 and { 24, far } or { far }
 end
 local NEAR = 70        -- a player this close loads the stop's ground
@@ -53,7 +61,7 @@ end
 -- Paint on the ground stays: lane lines, curbs, cracks, leaves, overlays.
 local function isGroundDecor(obj)
 	local n = spriteName(obj)
-	return n:find("^street_trafficlines") or n:find("^street_curbs") or n:find("^street_") or n:find("^blends_")
+	return n:find("^street_trafficlines") or n:find("^street_curbs") or n:find("^blends_")
 		or n:find("^floors_overlay") or n:find("^overlay_") or n:find("^d_streetcracks") or n:find("^d_generic")
 		or n:find("^d_floorleaves")
 end
@@ -76,7 +84,7 @@ local function openGround(sq, z, bay)
 	local objs = sq:getObjects()
 	for i = 0, objs:size() - 1 do
 		local o = objs:get(i)
-		if o ~= floor and not isGreenery(o) and not isGroundDecor(o) then return false end
+		if o ~= floor and not isGreenery(o) and not isGroundDecor(o) and not isOurs(o) then return false end
 	end
 	return true
 end
@@ -169,18 +177,24 @@ local function fixedSite(stop)
 			end
 		end
 	end
-	-- Wrecks the map left in the bay go; a car someone is in stays (the bus waits).
+	-- Wrecks the map left in the bay go. A car anyone has been in or moved
+	-- stays, and the booth waits for it to leave (it is someone's car).
+	local wrecks = {}
 	for dy = s[2], s[4] do
 		for dx = s[1], s[3] do
 			local sq = cell:getGridSquare(b.x + dx, b.y + dy, z)
 			local v = sq and sq:getVehicleContainer()
-			if v and not v:getDriver() then
-				local empty = true
+			if v then
+				local used = true
+				pcall(function() used = v:isPreviouslyEntered() or v:isPreviouslyMoved() end)
+				local empty = not v:getDriver()
 				for i = 0, v:getMaxPassengers() - 1 do if v:getCharacter(i) then empty = false end end
-				if empty then pcall(function() v:permanentlyRemove() end) end
+				if used or not empty then return nil, "wait" end
+				wrecks[v] = true
 			end
 		end
 	end
+	for v in pairs(wrecks) do pcall(function() v:permanentlyRemove() end) end
 	return { x = b.x, y = b.y, z = z, f = b.f }
 end
 
@@ -218,11 +232,20 @@ local function removeAt(cell, x, y, z, w, h, stopId)
 	end
 end
 
+local function hasTile(sq, sprite, stopId)
+	local objs = sq:getObjects()
+	for i = 0, objs:size() - 1 do
+		local o = objs:get(i)
+		if spriteName(o) == sprite and o:hasModData() and o:getModData().MapToMapBus == stopId then return true end
+	end
+	return false
+end
+
 local function place(tiles, x, y, z, stopId)
 	local cell = getCell()
 	for _, p in ipairs(tiles.parts) do
 		local sq = cell:getGridSquare(x + p[1], y + p[2], z)
-		if sq then addObject(sq, p[3], stopId) end
+		if sq and not hasTile(sq, p[3], stopId) then addObject(sq, p[3], stopId) end
 	end
 end
 
@@ -238,9 +261,13 @@ local function buildBooth(stop)
 		if not site then stop.boothAtFailed = true end
 	end
 	if not site then
+		stop.searched = stop.searched or {}
 		for _, r in ipairs(searches()) do
-			site, why = findSite(stop, r)
-			if site or why == "wait" then break end
+			if not stop.searched[r] then
+				site, why = findSite(stop, r)
+				if site or why == "wait" then break end
+				stop.searched[r] = true   -- looked everywhere this far: don't scan it again
+			end
 		end
 	end
 	if not site then
@@ -264,7 +291,11 @@ end
 
 local function horn(sq)
 	if M.option("BusHorn", true) == false then return end
-	pcall(function() getSoundManager():PlayWorldSound("VehicleHornVan", sq, 0, 40, 1.0, false) end)
+	if isServer() then
+		sendServerCommand(M.MOD_ID, "horn", { x = sq:getX(), y = sq:getY(), z = sq:getZ() })
+	else
+		pcall(function() getSoundManager():PlayWorldSound("VehicleHornVan", sq, 0, 40, 1.0, false) end)
+	end
 	-- A horn carries: the dead hear it too (sandbox Horn draws zombies, in tiles).
 	local r = tonumber(M.option("HornZombieRadius", 30)) or 30
 	if r > 0 then pcall(function() addSound(nil, sq:getX(), sq:getY(), sq:getZ(), r, r) end) end
@@ -276,16 +307,20 @@ local function updateBus(stop)
 	local data = M.siteData()
 	local parked = data.buses[stop.id]
 	local due = M.option("ParkedBus", true) ~= false and busDue(stop) or nil
-	if parked and parked.line == due then return end
+	if (parked and parked.line == due) or (not parked and not due) then return end
 	local cell = getCell()
 	local bx, by = b.x + L.bus[1], b.y + L.bus[2]
-	local tiles = M.busTiles(due or (parked and parked.line) or "SlowHound", L.busFacing)
-	if not allLoaded(cell, bx, by, b.z, tiles.w, tiles.h) then return end
+	local tiles = M.busTiles(due or "SlowHound", L.busFacing)
 	if parked then
-		removeAt(cell, bx, by, b.z, tiles.w, tiles.h, stop.id)
+		local old = M.busTiles(parked.line, parked.f or L.busFacing)
+		local px, py, pz = parked.x or bx, parked.y or by, parked.z or b.z
+		if not allLoaded(cell, px, py, pz, old.w, old.h) then return end
+		removeAt(cell, px, py, pz, old.w, old.h, stop.id)
 		data.buses[stop.id] = nil
+		if isServer() then ModData.transmit("MapToMapBus") end
 	end
 	if due then
+		if not allLoaded(cell, bx, by, b.z, tiles.w, tiles.h) then return end
 		-- Wait for the bay to clear (a zombie, a parked car, the player).
 		for _, p in ipairs(tiles.parts) do
 			local sq = cell:getGridSquare(bx + p[1], by + p[2], b.z)
@@ -294,8 +329,8 @@ local function updateBus(stop)
 		place(tiles, bx, by, b.z, stop.id)
 		data.buses[stop.id] = { line = due, x = bx, y = by, z = b.z, f = L.busFacing }
 		horn(cell:getGridSquare(bx + 2, by + 1, b.z) or cell:getGridSquare(bx, by, b.z))
+		if isServer() then ModData.transmit("MapToMapBus") end
 	end
-	if isServer() then ModData.transmit("MapToMapBus") end
 end
 
 local function nearPlayer(stop)

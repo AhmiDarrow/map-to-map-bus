@@ -37,8 +37,51 @@ local function deny(player, reason, args)
 	reply(player, "denied", { reason = reason, playerNum = args and args.playerNum })
 end
 
+-- Tickets: one open ticket per rider. It is closed when the ride ends ("done")
+-- or refunded once ("refund"); a ticket left open by a crash lapses after an
+-- hour of real time.
+local tickets, nextTicket = {}, 0
+local TICKET_MS = 60 * 60 * 1000
+
+local function riderKey(player, args)
+	local ok, name = pcall(function() return player:getUsername() end)
+	local num = args and args.playerNum
+	if num == nil then pcall(function() num = player:getPlayerNum() end) end
+	return tostring(ok and name or "") .. ":" .. tostring(num or 0)
+end
+
+local function nowMs()
+	local ok, ms = pcall(getTimestampMs)
+	return ok and ms or 0
+end
+
+local function openTicket(player, args)
+	local t = tickets[riderKey(player, args)]
+	if t and nowMs() - t.at < TICKET_MS then return t end
+	return nil
+end
+
+local function giveBack(player, t)
+	if t.count <= 0 then return end
+	local inv = player:getInventory()
+	for _ = 1, t.count do
+		local item = inv:AddItem(t.item)
+		if item and isServer() then pcall(sendAddItemToContainer, inv, item) end
+	end
+end
+
+local function onTicket(command, player, args)
+	local key = riderKey(player, args)
+	local t = tickets[key]
+	if not t or t.id ~= args.ticket then return end
+	tickets[key] = nil
+	if command == "refund" then giveBack(player, t) end
+end
+
 local function onClientCommand(module, command, player, args)
-	if module ~= M.MOD_ID or command ~= "ride" or not args then return end
+	if module ~= M.MOD_ID or not args then return end
+	if command == "refund" or command == "done" then return onTicket(command, player, args) end
+	if command ~= "ride" then return end
 	M.ensureAutoStops()
 	local from, to = M.stops[args.from], M.stops[args.to]
 	local ok, reason = M.canRide(from, to, args.line)
@@ -48,8 +91,12 @@ local function onClientCommand(module, command, player, args)
 	local r = (tonumber(M.option("StopRadius", 12)) or 12) + 2
 	local dx, dy = player:getX() - from.x, player:getY() - from.y
 	if dx * dx + dy * dy > r * r then return deny(player, "IGUI_MapToMapBus_TooFar", args) end
+	if openTicket(player, args) then return deny(player, "IGUI_MapToMapBus_AlreadyRiding", args) end
 	if not takeFare(player, args.line) then return deny(player, "IGUI_MapToMapBus_NoFare", args) end
-	reply(player, "depart", { from = from.id, to = to.id, line = args.line, playerNum = args.playerNum })
+	nextTicket = nextTicket + 1
+	local item, count = M.fare(args.line)
+	tickets[riderKey(player, args)] = { id = nextTicket, item = item, count = count, at = nowMs() }
+	reply(player, "depart", { from = from.id, to = to.id, line = args.line, playerNum = args.playerNum, ticket = nextTicket })
 end
 
 Events.OnClientCommand.Add(onClientCommand)
@@ -66,8 +113,11 @@ local function news()
 	for _, lineId in ipairs(M.lineOrder) do
 		if M.lineEnabled(lineId) and M.isBoarding(lineId) and said.news[lineId] ~= windowDay then
 			said.news[lineId] = windowDay
-			local n = 0
-			for _, id in ipairs(M.stopOrder) do if M.hasLine(M.stops[id], lineId) then n = n + 1 end end
+			local n, maps = 0, M.loadedMaps()
+			for _, id in ipairs(M.stopOrder) do
+				local s = M.stops[id]
+				if M.hasLine(s, lineId) and M.reach(s, maps) then n = n + 1 end
+			end
 			local args = { line = lineId, ["until"] = arrive + wait, stops = n }
 			if isServer() then
 				sendServerCommand(M.MOD_ID, "news", args)
@@ -77,4 +127,7 @@ local function news()
 		end
 	end
 end
-Events.EveryOneMinute.Add(function() pcall(news) end)
+Events.EveryOneMinute.Add(function()
+	local ok, err = pcall(news)
+	if not ok then print("[MapToMapBus] bus news: " .. tostring(err)) end
+end)

@@ -63,11 +63,16 @@ public final class ZoneImport {
                 long t0 = System.currentTimeMillis();
                 List<ZoneFile.Rec> recs = ZoneFile.take(dir, Game.directoryString("media/maps/" + dir + "/"));
                 long read = System.currentTimeMillis() - t0;
-                if (recs == null) {
-                    Game.callLua("MapToMapBus_ImportZones", dir, live);
-                    continue;
+                if (recs != null) {
+                    try {
+                        register(metaGrid, dir, recs, live, read);
+                        continue;
+                    } catch (Throwable t) {
+                        // Missing game method (another game version?): Lua does it instead.
+                        Log.error("zone import in Java for " + dir + "; Lua will import them", t);
+                    }
                 }
-                register(metaGrid, dir, recs, live, read);
+                Game.callLua("MapToMapBus_ImportZones", dir, live);
             }
         } catch (Throwable t) {
             Log.error("zone import", t);
@@ -111,9 +116,7 @@ public final class ZoneImport {
                             regMannequin.invoke(world, v.name, type, v.x, v.y, v.z, v.w, v.h, tables.of(p));
                             break;
                         case "RoomTone":
-                            if (p == null) continue;
-                            regRoomTone.invoke(world, v.name, type, v.x, v.y, v.z, v.w, v.h, tables.of(p));
-                            break;
+                            continue;   // vanilla ignores these in objects.lua; roomtones.lua has them (below)
                         case "SpawnOrigin":
                             regSpawnOrigin.invoke(world, v.x, v.y, v.w, v.h, tables.of(p));
                             break;
@@ -162,6 +165,7 @@ public final class ZoneImport {
                 if (failed++ < 5) Log.info("zone " + type + " at " + v.x + "," + v.y + " in " + dir + ": " + t);
             }
         }
+        if (live) n += everyLoadFiles(world, dir, regRoomTone, regSpawnOrigin, tables);
         for (ZoneFile.Rec v : basements) {
             if (Game.callLua("MapToMapBus_RegisterBasement", dir, v.name, v.type, (double) v.x, (double) v.y, (double) v.z,
                     (double) v.w, (double) v.h, tables.of(v.properties))) n++;
@@ -169,6 +173,58 @@ public final class ZoneImport {
         Log.info("imported " + n + " zones for " + dir + (live ? " (live mount)" : "") + " in " + (System.currentTimeMillis() - t0)
                 + " ms on the game thread (reading: " + readMs + " ms waited); " + dupes + " duplicate parking stalls dropped"
                 + (failed > 0 ? "; " + failed + " failed" : ""));
+    }
+
+    /**
+     * What vanilla registers from a map's own files at every load, for a map
+     * mounted mid-game: roomtones.lua (loadRoomTones), spawnOrigins.lua
+     * (doSpawnOrigins) and the streets' nav zones from streets.xml
+     * (registerNavZones, done here for this map only).
+     */
+    private static int everyLoadFiles(Object world, String dir, Method regRoomTone, Method regSpawnOrigin, Tables tables) {
+        int n = 0;
+        String folder;
+        try {
+            folder = Game.directoryString("media/maps/" + dir + "/");
+        } catch (Throwable t) {
+            return 0;
+        }
+        try {
+            java.io.File f = new java.io.File(folder, "roomtones.lua");
+            if (f.isFile()) {
+                for (ZoneFile.Rec v : ZoneFile.read(f, "objects")) {
+                    if (!"RoomTone".equals(v.type) || v.properties == null) continue;
+                    regRoomTone.invoke(world, v.name, v.type, v.x, v.y, v.z, v.w, v.h, tables.of(v.properties));
+                    n++;
+                }
+            }
+        } catch (Throwable t) {
+            Log.info("room tones of " + dir + ": " + t);
+        }
+        try {
+            java.io.File f = new java.io.File(folder, "spawnOrigins.lua");
+            if (f.isFile()) {
+                for (ZoneFile.Rec v : ZoneFile.read(f, "objects")) {
+                    if (!"SpawnOrigin".equals(v.type)) continue;
+                    regSpawnOrigin.invoke(world, v.x, v.y, v.w, v.h, tables.of(v.properties));
+                    n++;
+                }
+            }
+        } catch (Throwable t) {
+            Log.info("spawn origins of " + dir + ": " + t);
+        }
+        try {
+            String rel = "media/maps/" + dir + "/streets.xml";
+            java.io.File f = new java.io.File(folder, "streets.xml");
+            if (f.isFile()) {
+                Object data = Game.callStatic("zombie.worldMap.streets.WorldMapStreets", "getOrCreateData",
+                        new Class<?>[] {String.class, String.class}, rel, f.getAbsolutePath());
+                if (data != null) data.getClass().getMethod("registerNavZones").invoke(data);
+            }
+        } catch (Throwable t) {
+            Log.info("street nav zones of " + dir + ": " + t);
+        }
+        return n;
     }
 
     private static boolean truthy(Object o) {

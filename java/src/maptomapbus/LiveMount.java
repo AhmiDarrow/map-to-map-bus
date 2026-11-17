@@ -79,7 +79,7 @@ public final class LiveMount {
                 // The folder as IsoMetaGrid.CreateStep1 resolves it.
                 String path = Game.directoryString("media/maps/" + dir + "/");
                 File folder = path == null ? null : new File(path);
-                if (folder == null || !folder.isDirectory()) return "IGUI_MapToMapBus_AddFailed";
+                if (folder == null || !folder.isDirectory()) { ZoneFile.reset(); return "IGUI_MapToMapBus_AddFailed"; }
                 Object mf = mfCtor.newInstance(dir, path, folder.getAbsolutePath(), priority);
                 if (!(Boolean) Game.call(mf, "load", new Class<?>[0])) continue;
                 // A folder with no cells of its own (a spawn-only town folder) is not mounted.
@@ -90,6 +90,7 @@ public final class LiveMount {
                 if (r[0] < Game.intField(live, "minX") || r[1] < Game.intField(live, "minY")
                         || r[2] > Game.intField(live, "maxX") || r[3] > Game.intField(live, "maxY")) {
                     Log.info("not mounting " + dir + ": its cells lie outside this world's grid (load the save once with the map enabled)");
+                    ZoneFile.reset();
                     return "IGUI_MapToMapBus_AddFailed";
                 }
                 minX = Math.min(minX, r[0]); minY = Math.min(minY, r[1]); maxX = Math.max(maxX, r[2]); maxY = Math.max(maxY, r[3]);
@@ -115,6 +116,7 @@ public final class LiveMount {
         } catch (Throwable t) {
             state = "error:" + t;
             Log.error("live mount start", t);
+            ZoneFile.reset();
             return "IGUI_MapToMapBus_AddFailed";
         }
     }
@@ -182,7 +184,7 @@ public final class LiveMount {
             if (gen != generation) return;   // the world ended meanwhile
             Log.info("parsed " + cells.size() + " cells on " + threads + " threads in " + (System.currentTimeMillis() - t0) + " ms");
             long r0 = System.currentTimeMillis();
-            int rooms = prepareRooms(grid, files);
+            int rooms = prepareRooms(grid, files, gen);
             if (gen != generation) return;
             state = "parsed";
             Log.info("indexed " + rooms + " rooms into their cells' chunks off the game thread in " + (System.currentTimeMillis() - r0) + " ms");
@@ -203,7 +205,7 @@ public final class LiveMount {
      * the same. A cell that later merges into an existing live cell is indexed
      * again on the game thread (its rooms belong in the live cell's chunks).
      */
-    private static int prepareRooms(Object grid, List<Object> files) throws Exception {
+    private static int prepareRooms(Object grid, List<Object> files, int gen) throws Exception {
         Class<?> cellCls = Game.cls("zombie.iso.IsoMetaCell");
         Class<?> defCls = Game.cls("zombie.iso.BuildingDef");
         Class<?> headerCls = Game.cls("zombie.iso.LotHeader");
@@ -229,7 +231,7 @@ public final class LiveMount {
                 done.add(cell);
             }
         }
-        preparedCells = done;
+        if (gen == generation) preparedCells = done;   // a world closed meanwhile keeps nothing
         return n;
     }
 
@@ -373,11 +375,15 @@ public final class LiveMount {
                     + " buildings; game thread held " + (System.currentTimeMillis() - t0) + " ms (" + steps + ")");
             pending = null;
             scratch = null;
+            preparedCells = java.util.Collections.emptySet();
+            ZoneFile.reset();
             return "";
         } catch (Throwable e) {
             state = "error:" + e;
             Log.error("live mount commit", e);
             rollback();
+            preparedCells = java.util.Collections.emptySet();
+            ZoneFile.reset();
             return "IGUI_MapToMapBus_AddFailed";
         } finally {
             if (locked) CHUNK_LOCK.unlock();
