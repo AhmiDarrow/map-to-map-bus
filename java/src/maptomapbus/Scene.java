@@ -100,6 +100,7 @@ final class Scene {
         int[][] frames;   // ARGB
         boolean[][] glass;   // the window panes, per frame (null: none known)
         int[] glassTop, glassBot;
+        int[][] sill;   // per frame, per column: the lowest pane row (-1: no glass)
 
         /** Load a line's sheet and its frame list (bus.txt). Null if either is missing. */
         static BusSprites load(File sheet, File meta) {
@@ -125,6 +126,7 @@ final class Scene {
                     b.glass = new boolean[b.yaws.length][b.fw * b.fh];
                     b.glassTop = new int[b.yaws.length];
                     b.glassBot = new int[b.yaws.length];
+                    b.sill = new int[b.yaws.length][b.fw];
                     for (int f = 0; f < b.yaws.length; f++) {
                         int top = b.fh, bot = -1;
                         for (int y = 0; y < b.fh; y++) for (int x = 0; x < b.fw; x++) {
@@ -141,6 +143,10 @@ final class Scene {
                         }
                         b.glass[f] = keep;
                         b.glassTop[f] = top; b.glassBot[f] = bot;
+                        for (int x = 0; x < b.fw; x++) {
+                            b.sill[f][x] = -1;
+                            for (int y = 0; y < b.fh; y++) if (keep[y * b.fw + x]) b.sill[f][x] = y;
+                        }
                     }
                 }
                 return b;
@@ -843,10 +849,17 @@ final class Scene {
                     // Passengers: heads and shoulders against the light, some seats empty.
                     int seat = (int) Math.floor((px + 2) / 6.0);
                     int sx = (px + 2) % 6;
-                    if (hash(seat * 31 + 7) > 0.3 && t > 0.35) {
-                        boolean head = t < 0.7 && sx >= 2 && sx <= 3 && t > 0.4 + hash(seat) * 0.12;
-                        boolean body = t >= 0.7 && sx >= 1 && sx <= 4;
-                        if (head || body) inside = scale(inside, 0.18f);
+                    // The windows are only a few pixels tall, so the people are
+                    // laid out by row up from the sill: seat backs on the bottom
+                    // row, shoulders on the bottom two, a 2x2 head above (a tall
+                    // one sits a row higher). About half the seats are empty.
+                    int rb = bus.sill[best][px] - py;   // rows up from this window's own sill
+                    if (rb == 0) inside = scale(inside, 0.75f);
+                    if (hash(seat * 31 + 7) > 0.5) {
+                        int headLo = hash(seat * 13 + 1) > 0.55 ? 3 : 2;
+                        boolean head = rb >= headLo && rb <= headLo + 1 && sx >= 2 && sx <= 3;
+                        boolean shoulders = rb <= 1 && sx >= 1 && sx <= 4;
+                        if (head || shoulders) inside = mixRaw(scale(inside, 0.4f), 0x2a2018, 0.35f);
                     }
                     // Keep a little of the glass (dirt, cracks, mesh) over it.
                     rgb = mixRaw(rgb, inside, lit * 0.93f);
