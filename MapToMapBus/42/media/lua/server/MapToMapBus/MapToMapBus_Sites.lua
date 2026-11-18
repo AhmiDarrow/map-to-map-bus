@@ -1,6 +1,7 @@
 -- Map to Map Bus: builds each stop's booth and parks the bus beside it.
 --
--- A stop gets its booth the first time its ground is loaded around a player.
+-- A stop gets its booth the moment its ground first loads (the game's
+-- LoadGridsquare event), and keeps it: it is saved with the world.
 -- A stop registered with `booth = { x, y, f }` (a spot checked against the map,
 -- see tools/review_stops.py) gets it there. Any other stop gets the nearest
 -- patch of open outdoor ground (booth, kerb and bus bay) to its point: the
@@ -57,20 +58,34 @@ local function spriteName(obj)
 	return sprite and sprite:getName() or ""
 end
 
+-- Sprite names classified once each (the booth search looks at thousands of
+-- squares, mostly the same few dozen sprites).
+local greeneryName, decorName = {}, {}
+
 -- Grass, bushes and weeds may be cleared for a booth.
 local function isGreenery(obj)
 	if instanceof(obj, "IsoTree") then return false end
 	local n = spriteName(obj)
-	return n:find("^e_newgrass") or n:find("^vegetation_") or n:find("^blends_grass") or n:find("^d_plants")
-		or n:find("^f_bushes") or n:find("^e_newbush")
+	local v = greeneryName[n]
+	if v == nil then
+		v = (n:find("^e_newgrass") or n:find("^vegetation_") or n:find("^blends_grass") or n:find("^d_plants")
+			or n:find("^f_bushes") or n:find("^e_newbush")) and true or false
+		greeneryName[n] = v
+	end
+	return v
 end
 
 -- Paint on the ground stays: lane lines, curbs, cracks, leaves, overlays.
 local function isGroundDecor(obj)
 	local n = spriteName(obj)
-	return n:find("^street_trafficlines") or n:find("^street_curbs") or n:find("^blends_")
-		or n:find("^floors_overlay") or n:find("^overlay_") or n:find("^d_streetcracks") or n:find("^d_generic")
-		or n:find("^d_floorleaves")
+	local v = decorName[n]
+	if v == nil then
+		v = (n:find("^street_trafficlines") or n:find("^street_curbs") or n:find("^blends_")
+			or n:find("^floors_overlay") or n:find("^overlay_") or n:find("^d_streetcracks") or n:find("^d_generic")
+			or n:find("^d_floorleaves")) and true or false
+		decorName[n] = v
+	end
+	return v
 end
 
 local function isCurb(sq)
@@ -367,7 +382,7 @@ local function spawnBus(stop, lineId, cx, cy, z, facing)
 	local ok, v = pcall(addVehicleDebug, M.BUS_SCRIPT, dir, M.BUS_SKINS[lineId] or 0, sq)
 	spawning = false
 	if not ok or not v or v:getId() == -1 then
-		print("[MapToMapBus] the bus for " .. stop.id .. " couldn't be put in its bay")
+		logOnce(stop, "spawn", "the bus for " .. stop.id .. " couldn't be put in its bay")
 		return nil
 	end
 	local md = v:getModData()
@@ -410,15 +425,13 @@ Events.OnTick.Add(function()
 end)
 
 -- The trophy on the ram is part of the bus's model (tools/make_bus_model.py).
--- Earlier versions put a live zombie there; one left in an old save goes.
-Events.OnZombieUpdate.Add(function(zed)
-	if zed:hasModData() and zed:getModData().MapToMapBus and not zed:isDead() then
-		pcall(function() zed:removeFromWorld() end)
-		pcall(function() zed:removeFromSquare() end)
-	end
-end)
 
-local function updateBus(stop, minute)
+local function isZombie(o)
+	local ok, yes = pcall(function() return instanceof(o, "IsoZombie") end)
+	return ok and yes
+end
+
+local function updateBus(stop, minute, clearBay)
 	local b = stop.booth
 	local L = M.LAYOUT[b.f]
 	local data = M.siteData()
@@ -450,10 +463,27 @@ local function updateBus(stop, minute)
 	end
 	if due then
 		if not allLoaded(cell, bx, by, b.z, bay.w, bay.h) then return end
-		-- Wait for the bay to clear (a zombie, a parked car, the player).
+		-- Wait for the bay to clear (a zombie, a parked car, the player). For a
+		-- rider arriving, the zombies in it are taken away (scattered by the bus).
+		local doomed = {}
 		for _, p in ipairs(bay.parts) do
 			local sq = cell:getGridSquare(bx + p[1], by + p[2], b.z)
-			if not sq or sq:getVehicleContainer() or sq:getMovingObjects():size() > 0 then return end
+			if not sq or sq:getVehicleContainer() then return end
+			local movers = sq:getMovingObjects()
+			for i = 0, movers:size() - 1 do
+				local o = movers:get(i)
+				if not (clearBay and isZombie(o)) then return end
+				table.insert(doomed, o)
+			end
+		end
+		if #doomed > 0 then
+			for _, zed in ipairs(doomed) do
+				if M.removeZombie then M.removeZombie(zed) else
+					pcall(function() zed:removeFromWorld() end)
+					pcall(function() zed:removeFromSquare() end)
+				end
+			end
+			print("[MapToMapBus] cleared " .. #doomed .. " zombie(s) from the bus bay at " .. stop.id .. " for an arriving rider")
 		end
 		local cx, cy = bx + bay.w / 2, by + bay.h / 2
 		local record = { line = due, x = bx, y = by, z = b.z, f = L.busFacing }
@@ -461,7 +491,9 @@ local function updateBus(stop, minute)
 		local v = spawnBus(stop, due, cx, cy, b.z, L.busFacing)
 		if not v then data.buses[stop.id] = nil return end
 		record.cx, record.cy = v:getX(), v:getY()
-		horn(cell:getGridSquare(math.floor(cx), math.floor(cy), b.z) or cell:getGridSquare(bx, by, b.z))
+		-- The horn only for a bus pulling in on its timetable: one parked because a
+		-- rider is arriving pulls in quietly (the horn draws the dead to them).
+		if minute then horn(cell:getGridSquare(math.floor(cx), math.floor(cy), b.z) or cell:getGridSquare(bx, by, b.z)) end
 		if isServer() then ModData.transmit("MapToMapBus") end
 	end
 end
@@ -479,13 +511,13 @@ local function nearPlayer(stop)
 	return false
 end
 
-local function updateStop(stop, minute)
+local function updateStop(stop, minute, clearBay)
 	if not stop.booth and not stop.noBooth and M.option("Booths", true) ~= false then
 		local ok, err = pcall(buildBooth, stop)
 		if not ok then stop.noBooth = true; logOnce(stop, "booth", "booth for " .. stop.id .. " failed: " .. tostring(err)) end
 	end
 	if stop.booth then
-		local ok, err = pcall(updateBus, stop, minute)
+		local ok, err = pcall(updateBus, stop, minute, clearBay)
 		if not ok then logOnce(stop, "bus", "bus at " .. stop.id .. " failed: " .. tostring(err)) end
 	end
 end
@@ -503,39 +535,101 @@ end
 
 Events.EveryOneMinute.Add(update)
 
--- A rider about to arrive: their stop is looked at several times a second
--- (not once a game minute) until its booth stands and its bus, if one is due,
--- is in, so both are there when the ride screen lifts. Gives up after 20 s.
+-- A stop whose ground just loaded, or a rider about to arrive: it is looked at
+-- several times a second (not once a game minute) until its booth stands and
+-- its bus, if one is due, is in. Gives up after 20 s (60 s for an arrival,
+-- whose bus bay is cleared of zombies rather than waited on).
 -- (PZ's Lua has no next(): a count says whether any stop is hurried.)
 local hurried, hurriedCount = {}, 0
+local arriving = {}
+local loadErr = false
 
 local function nowMs()
 	local ok, ms = pcall(getTimestampMs)
 	return ok and ms or 0
 end
 
-function M.hurryStop(id)
+function M.hurryStop(id, forArrival)
 	if not M.stops[id] then return end
-	if not hurried[id] then hurriedCount = hurriedCount + 1 end
-	hurried[id] = nowMs() + 20000
+	local untilMs = nowMs() + (forArrival and 60000 or 20000)
+	if not hurried[id] then hurriedCount = hurriedCount + 1
+	elseif hurried[id] > untilMs then untilMs = hurried[id] end
+	hurried[id] = untilMs
+	if forArrival then arriving[id] = true end
 end
+
+-- Stops by the 8x8 chunk of their spot (or booth), so a loading square finds
+-- its stop at a glance. Rebuilt when the stop list changes.
+local chunkStops, chunkCount = {}, -1
+local function chunkKey(x, y) return math.floor(x / 8) * 100000 + math.floor(y / 8) end
+local function indexStops()
+	chunkStops, chunkCount = {}, #M.stopOrder
+	for _, id in ipairs(M.stopOrder) do
+		local stop = M.stops[id]
+		local b = stop.booth or stop.boothAt
+		local x, y = (b and b.x) or stop.x0 or stop.x, (b and b.y) or stop.y0 or stop.y
+		if x and y then
+			local k = chunkKey(x, y)
+			chunkStops[k] = chunkStops[k] or {}
+			table.insert(chunkStops[k], id)
+		end
+	end
+end
+M.indexStopChunks = indexStops
+
+-- A square loads: if it is a stop's, hurry that stop (its booth goes up, its
+-- bus parks, as soon as the ground round it is in).
+-- (Only noted here; the booth work itself runs on the next ticks, once the
+-- game is running and the ground round it is in.)
+local function onSquareLoad(sq)
+	if chunkCount ~= #M.stopOrder then indexStops() end
+	local ids = chunkStops[chunkKey(sq:getX(), sq:getY())]
+	if not ids then return end
+	for _, id in ipairs(ids) do
+		if not hurried[id] then
+			local stop = M.stops[id]
+			if stop and not stop.noBooth and (not stop.booth or M.busDue(stop)) then
+				if not stop.loggedLoad then
+					stop.loggedLoad = true
+					print("[MapToMapBus] ground for " .. id .. " loaded: booth and bus going in")
+				end
+				M.hurryStop(id)
+			end
+		end
+	end
+end
+Events.LoadGridsquare.Add(function(sq)
+	if not M.enabled() then return end
+	local ok, err = pcall(onSquareLoad, sq)
+	if not ok and not loadErr then
+		loadErr = true
+		print("[MapToMapBus] square load: " .. tostring(err))
+	end
+end)
 
 local hurryTick = 0
 Events.OnTick.Add(function()
 	if hurriedCount <= 0 then return end
 	hurryTick = hurryTick + 1
 	if hurryTick % 10 ~= 0 then return end
-	if not M.enabled() then hurried, hurriedCount = {}, 0 return end
-	local now, maps = nowMs(), M.loadedMaps()
-	for id, untilMs in pairs(hurried) do
-		local stop = M.stops[id]
-		if not stop or now > untilMs then
-			hurried[id], hurriedCount = nil, hurriedCount - 1
-		elseif M.stopLoaded(stop, maps) and nearPlayer(stop) then
-			updateStop(stop, false)
-			local done = stop.noBooth or M.option("Booths", true) == false
-				or (stop.booth and (not M.busDue(stop) or findBus(id)))
-			if done then hurried[id], hurriedCount = nil, hurriedCount - 1 end
+	if not M.enabled() then hurried, hurriedCount, arriving = {}, 0, {} return end
+	local ok, err = pcall(function()
+		local now, maps = nowMs(), M.loadedMaps()
+		for id, untilMs in pairs(hurried) do
+			local stop = M.stops[id]
+			if not stop or now > untilMs then
+				hurried[id], hurriedCount, arriving[id] = nil, hurriedCount - 1, nil
+			elseif M.stopLoaded(stop, maps) and nearPlayer(stop) then
+				updateStop(stop, false, arriving[id])
+				local done = stop.noBooth or M.option("Booths", true) == false
+					or (stop.booth and (not M.busDue(stop) or findBus(id)))
+				if done then hurried[id], hurriedCount, arriving[id] = nil, hurriedCount - 1, nil end
+			end
 		end
+	end)
+	-- An error once, and the stops are let go (the minute update carries on).
+	if not ok then
+		print("[MapToMapBus] arrival hurry: " .. tostring(err))
+		hurried, hurriedCount, arriving = {}, 0, {}
 	end
 end)

@@ -132,6 +132,10 @@ option MapToMapBus.GraceCalmRadius = {
 	type = integer, min = 0, max = 60, default = 18, page = MapToMapBus, translation = MapToMapBus_GraceCalmRadius,
 }
 
+option MapToMapBus.ArrivalClearRadius = {
+	type = integer, min = 0, max = 30, default = 8, page = MapToMapBus, translation = MapToMapBus_ArrivalClearRadius,
+}
+
 option MapToMapBus.StopHours = {
 	type = double, min = 0, max = 12, default = 0.5, page = MapToMapBus, translation = MapToMapBus_StopHours,
 }

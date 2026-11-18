@@ -62,17 +62,25 @@ local function landing(x, y, z)
 	local cell = getCell()
 	if not cell:getGridSquare(x, y, z) then return nil end
 	local indoors
-	for r = 0, 30 do
-		for dx = -r, r do
-			for dy = -r, r do
-				if math.max(math.abs(dx), math.abs(dy)) == r then
-					local sq = cell:getGridSquare(x + dx, y + dy, z)
-					if sq and sq:getFloor() and sq:isFree(false) and not sq:getFloor():hasProperty(IsoFlagType.water) then
-						if sq:isOutside() then return sq end
-						indoors = indoors or sq
-					end
-				end
-			end
+	local function try(dx, dy)
+		local sq = cell:getGridSquare(x + dx, y + dy, z)
+		local floor = sq and sq:getFloor()
+		if floor and sq:isFree(false) and not floor:hasProperty(IsoFlagType.water) then
+			if sq:isOutside() then return sq end
+			indoors = indoors or sq
+		end
+	end
+	-- Ring by ring outwards, each ring's edge only.
+	local found = try(0, 0)
+	if found then return found end
+	for r = 1, 30 do
+		for d = -r, r do
+			found = try(d, -r) or try(d, r)
+			if found then return found end
+		end
+		for d = -r + 1, r - 1 do
+			found = try(-r, d) or try(r, d)
+			if found then return found end
 		end
 	end
 	return indoors or cell:getGridSquare(x, y, z)
@@ -130,8 +138,18 @@ local function calm(p)
 	local list = getCell():getZombieList()
 	local px, py = p:getX(), p:getY()
 	local CALM_RADIUS = calmRadius()
+	-- For the first seconds after arrival the ones right round the rider are
+	-- cleared away (scattered by the bus); see sandbox Arrival: clear zombies.
+	local okT, nowT = pcall(getTimestampMs)
+	local clearing = trip.clearUntil and okT and nowT < trip.clearUntil
+	local CLEAR = math.max(0, tonumber(M.option("ArrivalClearRadius", 8)) or 8)
+	local doomed = {}
 	for i = 0, list:size() - 1 do
 		local zed = list:get(i)
+		if clearing and zed and not zed:isDead() and math.abs(zed:getX() - px) < CLEAR and math.abs(zed:getY() - py) < CLEAR then
+			table.insert(doomed, zed)
+			zed = nil
+		end
 		if zed and not zed:isDead() and math.abs(zed:getX() - px) < CALM_RADIUS and math.abs(zed:getY() - py) < CALM_RADIUS
 				and not (zed:hasModData() and zed:getModData().MapToMapBus) then
 			pcall(function() zed:setTarget(nil) end)
@@ -141,6 +159,12 @@ local function calm(p)
 				trip.calmed[zed] = wasUseless
 				pcall(function() zed:setUseless(true) end)
 			end
+		end
+	end
+	for _, zed in ipairs(doomed) do
+		if M.removeZombie then M.removeZombie(zed) else
+			pcall(function() zed:removeFromWorld() end)
+			pcall(function() zed:removeFromSquare() end)
 		end
 	end
 end
@@ -185,6 +209,9 @@ local function startGrace(p)
 	-- Keep the zombies already calmed while the screen was up: release() must
 	-- give each one back its own state, or it would stand idle for good.
 	trip.phase, trip.t, trip.graceEnd = "grace", 0, now + secs * 1000
+	-- The rider steps off now: 10 more seconds of clearing round them.
+	trip.clearUntil = now + 10000
+	if isClient() then sendClientCommand(p, M.MOD_ID, "landed", { playerNum = p:getPlayerNum() }) end
 	trip.calmed = trip.calmed or {}
 	calm(p)
 	HaloTextHelper.addGoodText(p, getText("IGUI_MapToMapBus_Grace", secs))
@@ -247,27 +274,32 @@ local function tick()
 		end
 	elseif trip.phase == "teleport" then
 		moveTo(p, trip.stop.x + 0.5, trip.stop.y + 0.5, trip.stop.z)
-		trip.phase, trip.t = "arrive", 0
+		trip.phase, trip.t, trip.arriveUntil = "arrive", 0, (nowMs() or 0) + 15000
 	elseif trip.phase == "arrive" then
 		local sq = landing(trip.stop.x, trip.stop.y, trip.stop.z)
-		if sq or trip.t > 600 then
+		-- Up to 15 s of real time for the ground to stream in (a server's teleport can take a while).
+		if sq or (nowMs() or 0) >= trip.arriveUntil then
 			if sq then moveTo(p, sq:getX() + 0.5, sq:getY() + 0.5, sq:getZ()) end
+			trip.clearUntil = math.huge   -- the landing spot is kept clear until the rider steps off, then 10 s more
 			-- Behind the ride screen, wait for the stop's booth (and its bus, if
 			-- one is due) to be put up, so they are there when it lifts.
 			sendClientCommand(p, M.MOD_ID, "arriving", { stop = trip.stop.id, playerNum = p:getPlayerNum() })
-			trip.phase, trip.t, trip.settleUntil = "settle", 0, (nowMs() or 0) + 3500
+			-- A server streams a never-visited stop in slowly: hold the screen up to 15 s there.
+			trip.phase, trip.t, trip.settleUntil = "settle", 0, (nowMs() or 0) + (isClient() and 15000 or 3500)
 			if trip.java and MapToMapBusJava.rideNote then
 				pcall(MapToMapBusJava.rideNote, getText("IGUI_MapToMapBus_Securing", trip.stop.name))
 			end
 		end
 	elseif trip.phase == "settle" then
 		local stop = trip.stop
+		trip.calmed = trip.calmed or {}
+		if trip.t % 10 == 0 then calm(p) end
 		local booths = M.option("Booths", true) ~= false
 		local ready = (not booths or stop.booth) and (not stop.booth or not M.busDue(stop) or M.busInBay(stop))
 		-- At most 3.5 s of real time (frames can be slow just after a load);
 		-- a stop that can't have a booth doesn't hold the rider long.
 		local now = nowMs()
-		if ready or not now or now >= trip.settleUntil or trip.t > 600 then
+		if ready or not now or now >= trip.settleUntil then
 			if trip.java and MapToMapBusJava.rideNote then pcall(MapToMapBusJava.rideNote, "") end
 			-- The booth may have gone up since we landed: stand at its kerb.
 			local sq = stop.booth and landing(stop.x, stop.y, stop.z)
@@ -317,11 +349,6 @@ onTick = function()
 	end
 end
 
-local function mapTitle(dir, fallback)
-	local ok, info = pcall(getMapInfo, dir)
-	return ok and info and info.title or fallback
-end
-
 local function depart(player, stop, line, from, ticket)
 	if trip then
 		-- Already riding (the office refuses a second ticket, but be safe): give it back.
@@ -346,8 +373,10 @@ local function depart(player, stop, line, from, ticket)
 				getText("IGUI_MapToMapBus_RS_Pulling"), getText("IGUI_MapToMapBus_RS_Back"), getText("IGUI_MapToMapBus_RS_LeftH"),
 				getText("IGUI_MapToMapBus_RS_LeftM"))
 		end
-		local fromName = from and mapTitle(from.map, from.name) or ""
-		MapToMapBusJava.rideBegin(line.id, line.name, line.motto or "", fromName, mapTitle(stop.map, stop.name),
+		-- The stops' own names ("Louisville, KY"), not their maps' titles: all of
+		-- vanilla Kentucky is one map called "Muldraugh, KY".
+		local fromName = from and from.name or ""
+		MapToMapBusJava.rideBegin(line.id, line.name, line.motto or "", fromName, stop.name,
 			stop.name, getGameTime():getTimeOfDay(), trip.hours, tonumber(M.option("MinRideSeconds", 30)) or 30)
 		-- Between maps the ride screen's road leaves town and crosses country; within one it stays in town.
 		if MapToMapBusJava.rideCrossMap then
@@ -430,12 +459,17 @@ local function rideDetails(from, to, line, fare)
 	return table.concat(parts, " <LINE> ")
 end
 
+local itemNames = {}   -- fare item type -> its display name (looked up once)
+
 local function fareText(lineId, from, to)
 	local itemType, count = M.fare(lineId, from, to)
 	if count <= 0 then return getText("IGUI_MapToMapBus_Free") end
-	local name = itemType
-	local script = getScriptManager():FindItem(itemType)
-	if script then name = script:getDisplayName() end
+	local name = itemNames[itemType]
+	if not name then
+		local script = getScriptManager():FindItem(itemType)
+		name = script and script:getDisplayName() or itemType
+		itemNames[itemType] = name
+	end
 	return count .. " x " .. name
 end
 
@@ -456,6 +490,7 @@ local function fillMenu(playerNum, context, stop)
 	context:addSubMenu(root, sub)
 	sub:addOption(getText("IGUI_MapToMapBus_TT_Open"), playerNum, M.openTimetable, stop)
 	local any = false
+	local funds, worldCheck = {}, {}
 
 	for _, lineId in ipairs(M.linesAt(stop)) do
 		local line = M.lines[lineId]
@@ -469,7 +504,10 @@ local function fillMenu(playerNum, context, stop)
 				local maps = M.loadedMaps()
 				for _, dest in ipairs(dests) do
 					-- Fares go by distance: each ride its own price, in the menu as well.
-					local paid = M.countFare(player, lineId, stop, dest)
+					-- The rider's money is counted once per menu (not per destination).
+					local item, cost = M.fare(lineId, stop, dest)
+					funds[item] = funds[item] or M.fareFunds(player, item)
+					local paid = cost <= 0 or funds[item] >= cost
 					local fare = fareText(lineId, stop, dest)
 					local o = sub:addOption(getText("IGUI_MapToMapBus_RideFare", line.name, dest.name, fare), player, onRide, stop, dest, lineId)
 					local tip = ISWorldObjectContextMenu.addToolTip()
@@ -478,7 +516,12 @@ local function fillMenu(playerNum, context, stop)
 					if not M.stopLoaded(dest, maps) then
 						-- Another world: say so, and ask the Java side before the fare is taken.
 						tip.description = tip.description .. " <LINE> " .. getText("IGUI_MapToMapBus_OtherWorld")
-						blocked = MapToMapBusJava and MapToMapBusJava.check(table.concat(M.worldDirs(dest.map), ";")) or "IGUI_MapToMapBus_NeedJava"
+						-- One check per world per menu (it lists that world's map folders).
+						local dirs = table.concat(M.worldDirs(dest.map), ";")
+						if worldCheck[dirs] == nil then
+							worldCheck[dirs] = MapToMapBusJava and MapToMapBusJava.check(dirs) or "IGUI_MapToMapBus_NeedJava"
+						end
+						blocked = worldCheck[dirs]
 						if blocked == "" then blocked = nil end
 					end
 					if not paid then blocked = blocked or "IGUI_MapToMapBus_NoFare" end

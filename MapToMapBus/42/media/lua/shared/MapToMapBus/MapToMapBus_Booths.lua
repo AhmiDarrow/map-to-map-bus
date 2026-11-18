@@ -82,12 +82,19 @@ end
 
 -- The bus bay: the squares the parked bus stands on, from its north-west
 -- corner. A bus facing east is 5 x 2 squares, one facing north 2 x 5.
+-- Built once per facing and shared: callers only read it.
+local bayShapes = {}
 function M.busTiles(lineId, facing)
+	local key = facing == "N" and "N" or "E"
+	local shape = bayShapes[key]
+	if shape then return shape end
 	local w, h = 5, 2
-	if facing == "N" then w, h = 2, 5 end
+	if key == "N" then w, h = 2, 5 end
 	local parts = {}
 	for dy = 0, h - 1 do for dx = 0, w - 1 do table.insert(parts, { dx, dy }) end end
-	return { w = w, h = h, parts = parts }
+	shape = { w = w, h = h, parts = parts }
+	bayShapes[key] = shape
+	return shape
 end
 
 -- The parked bus is a vehicle (media/scripts/vehicles/M2M_Bus.txt): its skins

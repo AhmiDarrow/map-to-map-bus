@@ -164,17 +164,22 @@ public final class RideScreen {
         }
         if (now - startMs > 20 * 60 * 1000) { armed = false; Log.info("ride screen gave up after 20 minutes"); return; }
 
+        // The scene moves at most 60 times a second; a faster screen shows the
+        // last frame again (the art is 240 x 135, 60 is as smooth as it gets).
         long ns = System.nanoTime();
-        double dt = Math.min(0.1, (ns - lastUpdateNs) / 1e9);
-        lastUpdateNs = ns;
-        scene.journey = travel();
-        scene.sky = Scene.skyForHour(startHour + tripHours * travel());   // the trip's hours, time-lapsed
-        scene.update(dt);
-        scene.render();
+        boolean fresh = ns - lastUpdateNs >= 16_000_000L || lastUpdateNs == 0;
+        if (fresh) {
+            double dt = Math.min(0.1, (ns - lastUpdateNs) / 1e9);
+            lastUpdateNs = ns;
+            scene.journey = travel();
+            scene.sky = Scene.skyForHour(startHour + tripHours * travel());   // the trip's hours, time-lapsed
+            scene.update(dt);
+            scene.render();
+        }
 
         if (!texFailed) {
             try {
-                drawAsTexture(sw, sh, alpha);
+                drawAsTexture(sw, sh, alpha, fresh || frameTex == null);
                 hud(sw, sh, alpha);
                 return;
             } catch (Throwable t) {
@@ -198,7 +203,10 @@ public final class RideScreen {
         hud(sw, sh, alpha);
     }
 
-    private static void drawAsTexture(int sw, int sh, float alpha) throws Exception {
+    private static java.nio.IntBuffer[] frameInts;
+    private static int[] rowPixels;
+
+    private static void drawAsTexture(int sw, int sh, float alpha, boolean upload) throws Exception {
         if (frameTex == null) {
             Class<?> texCls = Game.cls("zombie.core.textures.Texture");
             // flags 0: smooth filtering both ways.
@@ -210,34 +218,42 @@ public final class RideScreen {
                     float.class, float.class, float.class, float.class, float.class, Consumer.class);
             queueOnRender = Game.cls("zombie.core.opengl.RenderThread").getMethod("queueInvokeOnRenderContext", Runnable.class);
             frames = new java.nio.ByteBuffer[3];
+            frameInts = new java.nio.IntBuffer[3];
             for (int i = 0; i < 3; i++) {
                 frames[i] = java.nio.ByteBuffer.allocateDirect(texHW * texHH * 4).order(java.nio.ByteOrder.nativeOrder());
+                frameInts[i] = frames[i].asIntBuffer();
             }
+            rowPixels = new int[Scene.BW];
             Log.info("ride screen: " + Scene.BW + "x" + Scene.BH + " frame in a " + texHW + "x" + texHH + " texture");
         }
-        java.nio.ByteBuffer fb = frames[frameIdx];
-        frameIdx = (frameIdx + 1) % frames.length;
-        fb.clear();
-        int[] b = scene.buf;
-        for (int y = 0; y < Scene.BH; y++) {
-            fb.position(y * texHW * 4);
-            int row = y * Scene.BW;
-            for (int x = 0; x < Scene.BW; x++) {
-                int c = b[row + x];
-                fb.put((byte) (c >> 16)).put((byte) (c >> 8)).put((byte) c).put((byte) 255);
-            }
-        }
-        fb.position(0).limit(texHW * texHH * 4);
         final Object tex = frameTex;
-        final java.nio.ByteBuffer upload = fb;
-        queueOnRender.invoke(null, (Runnable) () -> {
-            try {
-                upload.position(0).limit(texHW * texHH * 4);
-                setData.invoke(tex, upload);
-            } catch (Throwable t) {
-                texFailed = true;
+        if (upload) {
+            java.nio.ByteBuffer fb = frames[frameIdx];
+            java.nio.IntBuffer ib = frameInts[frameIdx];
+            frameIdx = (frameIdx + 1) % frames.length;
+            // RGBA bytes: as a native int that's A<<24|B<<16|G<<8|R on little-endian, R<<24|G<<16|B<<8|A on big.
+            boolean little = java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN;
+            int[] b = scene.buf, row = rowPixels;
+            for (int y = 0; y < Scene.BH; y++) {
+                int at = y * Scene.BW;
+                for (int x = 0; x < Scene.BW; x++) {
+                    int c = b[at + x];
+                    row[x] = little ? 0xFF000000 | (c & 0xFF) << 16 | (c & 0xFF00) | (c >>> 16 & 0xFF)
+                            : (c & 0xFFFFFF) << 8 | 0xFF;
+                }
+                ib.position(y * texHW);
+                ib.put(row, 0, Scene.BW);
             }
-        });
+            final java.nio.ByteBuffer data = fb;
+            queueOnRender.invoke(null, (Runnable) () -> {
+                try {
+                    data.position(0).limit(texHW * texHH * 4);
+                    setData.invoke(tex, data);
+                } catch (Throwable t) {
+                    texFailed = true;
+                }
+            });
+        }
         renderTex.invoke(spriteRenderer, tex, 0f, 0f, (float) sw, (float) sh, 1f, 1f, 1f, alpha, null);
     }
 
@@ -257,13 +273,16 @@ public final class RideScreen {
         words = next;
     }
 
+    private static final java.util.regex.Pattern[] ARG = {
+        java.util.regex.Pattern.compile("%1(\\$[sdf])?"), java.util.regex.Pattern.compile("%2(\\$[sdf])?"),
+    };
+
     private static String word(int i, Object... args) {
         String s = words[i];
         // The game's getText hands strings back with Java format markers ("%1$s"),
         // the English defaults here use plain "%1": fill both.
-        for (int k = 0; k < args.length; k++) {
-            s = s.replaceAll("%" + (k + 1) + "(\\$[sdf])?",
-                    java.util.regex.Matcher.quoteReplacement(String.valueOf(args[k])));
+        for (int k = 0; k < args.length && k < ARG.length; k++) {
+            s = ARG[k].matcher(s).replaceAll(java.util.regex.Matcher.quoteReplacement(String.valueOf(args[k])));
         }
         return s;
     }

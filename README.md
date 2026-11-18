@@ -21,7 +21,7 @@ The booth is drawn for the mod (`tools/make_tiles.py`) in the game's own isometr
 
 Every bus carries a trophy on its ram: a dead zombie built from the game's own body and skins, a different one for each line, hung on spikes and bound with barbed wire.
 
-- **Building it:** a booth is built the first time a player comes near a stop. Stops can name their booth's spot; all of vanilla Kentucky's do, each checked against the map. Other stops get the nearest open ground: the booth and kerb stay off the road, and the bus bay goes on a street, against a curb if there is one.
+- **Building it:** a booth is built the moment its stop's ground first loads, and is saved with the world from then on. Only the bus comes and goes. Stops can name their booth's spot; all of vanilla Kentucky's do, each checked against the map. Other stops get the nearest open ground: the booth and kerb stay off the road, and the bus bay goes on a street, against a curb if there is one.
 - **What it can't do:** nothing can pick it up, scrap it or knock it down.
 - **The bus:** while a line's bus is in, it stands in the bay beside the booth and sounds its horn, which nearby zombies hear too. It's gone when the bus leaves.
 - **Parked cars:** the bay is cleared of wrecks the map left there, never of a car anyone has used. A booth waits for your car to move.
@@ -68,7 +68,7 @@ On arrival:
 - **Where you land:** on the booth's kerb at the destination.
 - **The clock:** it moves forward by the trip. That's the real distance between the towns at 45 mph, plus half an hour at stops.
 - **You:** you take the hunger, thirst, tiredness and boredom of those hours.
-- **Arrival grace:** for 15 seconds zombies don't notice you and nothing can hurt you, and zombies within 18 tiles stand idle, enough to get your bearings (both are options).
+- **Arrival grace:** for 15 seconds zombies don't notice you and nothing can hurt you. Zombies right at the stop (within 8 tiles) are cleared away in the first 10 seconds, as if the bus scattered them, and the rest within 18 tiles stand idle, so even a crowded city stop can't pin you. A bus parked for your arrival doesn't sound its horn. All of it is options.
 
 ## Stops
 
@@ -150,6 +150,7 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Shortest ride (seconds) | `MinRideSeconds` | 30 (0–300) | The ride screen stays up at least this long, however fast the new map loads. |
 | Arrival grace (seconds) | `ArrivalGraceSeconds` | 15 (0–60) | After a ride, for this long zombies don't notice the rider, nothing can hurt them, and zombies close by let go and stand idle, so the rider can walk away from the stop. 0 turns it off. |
 | Grace: calm zombies within (tiles) | `GraceCalmRadius` | 18 (0–60) | During the arrival grace, zombies this close to the rider drop their target and stand idle until it ends. 0 calms none. |
+| Arrival: clear zombies within (tiles) | `ArrivalClearRadius` | 8 (0–30) | For the first 10 seconds after a rider steps off, zombies this close to them are taken away (scattered by the bus), so a crowded stop can't pin them. 0 clears none. |
 | Time at stops (hours) | `StopHours` | 0.5 (0–12) | Added to every trip's driving time (distance at the bus speed) for stops along the way. |
 | Rides take time | `AdvanceClock` | on | On, the clock moves forward by the trip's length when you arrive (single player only: on a server the clock is shared, so it doesn't move for one rider). Off, you arrive at the hour you left. |
 | Ride toll (percent of a day's rate) | `RideToll` | 100 (0–300) | How much hunger, thirst, tiredness and boredom the hours on the bus cost you, also on a server where the clock doesn't move. 100 is an ordinary day's rate, 0 none. |
@@ -168,13 +169,14 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 - **Riders are moved and kept safe by the server:** the client asks, and the server teleports the rider the way its own admin teleport does (so anti-cheat knows it was meant), makes them a ghost that can't be hurt, and calms the zombies around them during the grace. Only a rider with an open ticket, and only to their ticket's stop. A rider who drops mid-ride is made normal again the next time the server sees them. This needs ZombieBuddy and this mod's Java on the server too; without them, the rider's own client does the moving, as in single player. Tested on a local dedicated server (Project Zomboid Dedicated Server, Build 42.22) with default anti-cheat, as a normal player.
 - **Adding a map mid-game:** single player only. On a server, the admin enables the maps.
 - **The clock:** shared on a server, so it doesn't jump for one rider; the hours on the bus still cost hunger, thirst and tiredness (Ride toll). The ride's tooltip says so.
-- **Tickets:** one open ticket per rider. A rider who disconnects mid-ride keeps theirs open (and can't buy another) until it lapses after an hour; a server restart in between loses the refund.
+- **Tickets:** one open ticket per rider (per account and character, whatever a client claims). A failed ride is refunded, but only before the rider reached the other stop. A rider who disconnects mid-ride gets that ticket settled when they next buy one: refunded if they never arrived. An open ticket lapses after 30 minutes; a server restart in between loses the refund.
+- **What a modified client can't do:** move a rider anywhere but their ticket's stop (at most three moves, at the stop's own level), keep god or ghost mode after the ticket is closed or lapsed, get a refund after arriving, open a second ticket, or flood the server (excess commands are ignored and logged once a minute).
 - **Logs:** the server prints a `[MapToMapBus]` line for each ticket sold, refused, refunded or used, each booth placed, each bus parked or gone, and each wreck cleared from a bay.
 
 ## Good to know
 
 - **Booths and buses appear near players:** a stop's booth is built, and its bus parks, once a player is within 70 tiles of it. Bus news goes out when the bus is due, wherever the players are.
-- **A booth clears its ground:** grass and bushes where it stands go, and a wreck the map left in the bus bay is removed. A car anyone has driven or moved stays, and the bus waits for it to leave.
+- **A booth clears its ground:** grass and bushes where it stands go, and a wreck the map left in the bus bay is removed. A car anyone has driven or moved stays, and the bus waits for it to leave. Zombies standing in the bay hold a timetabled bus back; for a rider arriving they're taken away, so the bus is in when the ride screen lifts.
 - **The bus waits for its bay:** a car, a zombie or a person standing in the bay keeps the bus from parking until they move.
 - **No booth room:** a stop with no open ground near it has no booth and no parked bus; it is served anywhere within Stop size of its spot.
 

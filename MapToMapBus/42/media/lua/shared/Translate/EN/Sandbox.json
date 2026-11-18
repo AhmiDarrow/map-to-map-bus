@@ -44,6 +44,8 @@
     "Sandbox_MapToMapBus_ArrivalGraceSeconds_tooltip": "After a ride, for this long zombies don't notice the rider, nothing can hurt them, and zombies close by let go and stand idle, so the rider can walk away from the stop. 0 turns it off.",
     "Sandbox_MapToMapBus_GraceCalmRadius": "Grace: calm zombies within (tiles)",
     "Sandbox_MapToMapBus_GraceCalmRadius_tooltip": "During the arrival grace, zombies this close to the rider drop their target and stand idle until it ends. 0 calms none.",
+    "Sandbox_MapToMapBus_ArrivalClearRadius": "Arrival: clear zombies within (tiles)",
+    "Sandbox_MapToMapBus_ArrivalClearRadius_tooltip": "For the first 10 seconds after a rider steps off, zombies this close to them are taken away (scattered by the bus), so a crowded stop can't pin them. 0 clears none.",
     "Sandbox_MapToMapBus_SlowHoundFare": "Slow Hound: base fare",
     "Sandbox_MapToMapBus_SlowHoundFare_tooltip": "What every Slow Hound ride costs before distance, in the fare item. A ride costs this plus Slow Hound: fare per mile times its length.",
     "Sandbox_MapToMapBus_SlowHoundFarePerMile": "Slow Hound: fare per mile",

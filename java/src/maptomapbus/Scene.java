@@ -508,10 +508,13 @@ final class Scene {
             // Dither at art-pixel size (so it reads as pixel art), smooth between bands.
             int ay = y / S;
             int row = y * BW;
+            // The row's two colours and where between them it is: once per row.
+            double band = Math.floor(f * 4), frac = f * 4 - band;
+            int lo = mixRaw(a, b, (float) (band / 4)), hi = mixRaw(a, b, (float) Math.min(1, (band + 1) / 4));
+            int bayerRow = (ay & 3) * 4;
             for (int x = 0; x < BW; x++) {
-                double thr = (BAYER[(ay & 3) * 4 + ((x / S) & 3)] + 0.5) / 16.0;
-                int lo = mixRaw(a, b, (float) (Math.floor(f * 4) / 4)), hi = mixRaw(a, b, (float) Math.min(1, Math.floor(f * 4 + 1) / 4));
-                buf[row + x] = (f * 4 - Math.floor(f * 4)) > thr ? hi : lo;
+                double thr = (BAYER[bayerRow + ((x / S) & 3)] + 0.5) / 16.0;
+                buf[row + x] = frac > thr ? hi : lo;
             }
         }
         if (flash > 0) blendRect(0, 0, W, HORIZON, 0xb8c2e0, (float) flash);
@@ -1065,7 +1068,9 @@ final class Scene {
             double u = (sx / (double) S - ox + off) * freq;
             double top = y0 - (Math.sin(u) * amp + Math.sin(u * 2.3 + 1.7) * amp * 0.45);
             int ty = Math.max(0, (int) Math.round(top * S));
-            for (int yy = ty; yy < BH; yy++) buf[yy * BW + sx] = colour;
+            // Down to the verge (84): everything below is painted over anyway.
+            int end = Math.min(BH, 84 * S);
+            for (int yy = ty; yy < end; yy++) buf[yy * BW + sx] = colour;
         }
     }
 

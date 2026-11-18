@@ -364,6 +364,125 @@ def test_server_moves_and_protects_riders():
           "a rider still marked safe with no ride going is made normal again")
 
 
+def test_ticket_office_resists_a_modified_client():
+    lua, req = runtime()
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("""LOTS = List({ 'Testville', 'Muldraugh, KY' })
+        isServer = function() return true end
+        MOVES, SAFE = {}, {}
+        MapToMapBusJava = {
+            serverTeleport = function(p, x, y, z) table.insert(MOVES, { x = x, y = y, z = z }) return true end,
+            serverProtect = function(p, on) table.insert(SAFE, on) return true end }
+        function rider(money, id)
+            local p = makePlayer(10624, 9885, money)
+            p.md = {}; function p:getModData() return self.md end
+            function p:getUsername() return 'cheat' end
+            function p:getOnlineID() return id or 7 end
+            return p
+        end
+        setClock(9, 1, 10); SENT = {}; P = rider(50)
+        mul = MapToMapBus.stops.ky_muldraugh; lou = MapToMapBus.stops.ky_louisville
+        function cmd(c, a) a = a or {}; fire('OnClientCommand', 'MapToMapBus', c, P, a) end
+        cmd('ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' })
+        TICKET = SENT[#SENT].args.ticket""")
+    check(str(e("SENT[#SENT].command")) == "depart", "a ticket is sold")
+    paid = e("50 - P.money()")
+    # A fake local-player number doesn't open a second ticket.
+    lua.execute("cmd('ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound', playerNum = 3 })")
+    check(str(e("SENT[#SENT].args.reason")) == "IGUI_MapToMapBus_AlreadyRiding", "a made-up playerNum can't open a second ticket")
+    # Nonsense coordinates, other levels, and too many moves.
+    lua.execute("cmd('protect', { on = true }); cmd('move', { x = 0/0, y = 0/0, z = 0 }); cmd('move', { x = 1e300, y = lou.y })")
+    check(e("#MOVES") == 0, "NaN or huge coordinates are refused")
+    lua.execute("cmd('move', { x = lou.x + 2, y = lou.y + 2, z = 7 })")
+    check(e("#MOVES") == 1 and e("MOVES[1].z") == e("lou.z"), "a move always lands at the stop's own level, whatever z is sent")
+    lua.execute("cmd('move', { x = lou.x, y = lou.y }); cmd('move', { x = lou.x, y = lou.y }); cmd('move', { x = lou.x, y = lou.y })")
+    check(e("#MOVES") == 3, "at most three moves per ticket")
+    # No refund once the rider has arrived; and the refund ends the protection.
+    lua.execute("cmd('refund', { ticket = TICKET })")
+    check(e("50 - P.money()") == paid, "no refund after the rider got there")
+    check(e("SAFE[#SAFE]") is False, "closing the ticket ends the protection, whatever the client says")
+    lua.execute("cmd('protect', { on = true })")
+    check(e("SAFE[#SAFE]") is False, "no protection without an open ticket")
+    # A rider who dropped mid-ride: the old ticket is settled (refunded, never arrived).
+    lua.execute("""cmd('ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' })
+        BEFORE = P.money(); P = rider(BEFORE)
+        cmd('ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' })""")
+    check(str(e("SENT[#SENT].command")) == "depart", "after a reconnect the rider can buy a ticket at once")
+    check(e("P.money()") == e("BEFORE"), "and the ride they never finished is refunded")
+    # A flood is ignored.
+    lua.execute("for i = 1, 100 do cmd('move', { x = lou.x, y = lou.y }) end")
+    check(e("#MOVES") <= 6, "a flood of commands is ignored")
+
+
+def test_arrival_on_a_dedicated_server():
+    lua, req = runtime()
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("""LOTS = List({ 'Testville', 'Muldraugh, KY' })
+        isServer = function() return true end
+        NOW = 1000000; getTimestampMs = function() return NOW end
+        MOVES, SAFE, GONE = {}, {}, {}
+        MapToMapBusJava = {
+            serverTeleport = function(p, x, y, z) P.x, P.y = x, y; table.insert(MOVES, { x = x, y = y }) return true end,
+            serverProtect = function(p, on) table.insert(SAFE, on) return true end,
+            serverRemoveZombie = function(z) z.gone = true; table.insert(GONE, z) return true end }
+        P = makePlayer(10624, 9885, 50); P.x, P.y = 10624, 9885
+        function P:getX() return self.x end
+        function P:getY() return self.y end
+        P.md = {}; function P:getModData() return self.md end
+        function P:getUsername() return 'rider' end
+        function P:getOnlineID() return 3 end
+        -- As on a dedicated server: a connected player's object says it isn't "in the world".
+        function P:isExistInTheWorld() return false end
+        getOnlinePlayers = function() return List({ P }) end
+        function zombie(x, y)
+            local z = { x = x, y = y }
+            function z:getX() return self.x end
+            function z:getY() return self.y end
+            function z:isDead() return false end
+            function z:setTarget() end
+            function z:isUseless() return self.useless or false end
+            function z:setUseless(v) self.useless = v end
+            return z
+        end
+        lou = MapToMapBus.stops.ky_louisville
+        NEAR, MID, FAR = zombie(lou.x + 3, lou.y), zombie(lou.x + 12, lou.y), zombie(lou.x + 40, lou.y)
+        getCell = function() return { getZombieList = function() return List({ NEAR, MID, FAR }) end } end
+        function cmd(c, a) fire('OnClientCommand', 'MapToMapBus', c, P, a or {}) end
+        setClock(9, 1, 10); SENT = {}
+        cmd('ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' })
+        cmd('protect', { on = true })
+        for i = 1, 60 do fire('OnTick') end""")
+    check(e("SAFE[#SAFE]") is True, "a rider stays safe through the ride on a dedicated server (not dropped after half a second)")
+    lua.execute("fire('EveryOneMinute')")
+    check(e("SAFE[#SAFE]") is True and e("P.md.MapToMapBusSafe") is True, "and the once-a-minute check leaves a connected rider alone")
+    lua.execute("""cmd('move', { x = lou.x, y = lou.y, z = 0 })
+        for i = 1, 20 do fire('OnTick') end""")
+    check(e("NEAR.gone") is True, "on arrival a zombie right by the stop is cleared away")
+    check(not e("MID.gone") and e("MID.useless") is True, "one a little further off is calmed, not removed")
+    check(not e("FAR.gone") and not e("FAR.useless"), "one far away is left alone")
+    lua.execute("""NOW = NOW + 40000; NEAR2 = zombie(lou.x + 2, lou.y)
+        getCell = function() return { getZombieList = function() return List({ NEAR2, MID, FAR }) end } end
+        for i = 1, 20 do fire('OnTick') end""")
+    check(e("NEAR2.gone") is True,
+          "while the rider is still behind the ride screen (a slow stop to load), the stop is kept clear, however long")
+    lua.execute("""cmd('landed', {}); NOW = NOW + 11000; NEAR3 = zombie(lou.x + 2, lou.y)
+        getCell = function() return { getZombieList = function() return List({ NEAR3, MID, FAR }) end } end
+        for i = 1, 20 do fire('OnTick') end""")
+    check(not e("NEAR3.gone") and e("NEAR3.useless") is True, "10 s after they step off nothing more is removed, only calmed")
+    lua.execute("cmd('done', { ticket = SENT[#SENT].args.ticket })")
+    check(e("SAFE[#SAFE]") is False and not e("MID.useless"), "when the ride ends the rider is normal again and the zombies are let go")
+    # A rider who really left: released at the minute check.
+    lua.execute("""cmd('ride', { from = 'ky_louisville', to = 'ky_muldraugh', line = 'SlowHound' })
+        cmd('protect', { on = true }); cmd('move', { x = MapToMapBus.stops.ky_muldraugh.x, y = MapToMapBus.stops.ky_muldraugh.y })
+        MID.x, MID.y = P.x + 12, P.y; MID.useless = false
+        for i = 1, 20 do fire('OnTick') end
+        getOnlinePlayers = function() return List({}) end
+        fire('EveryOneMinute')""")
+    check(not e("MID.useless"), "a rider who left the server mid-ride: their calmed zombies are let go")
+
+
 def test_auto_stops_for_unloaded_world():
     lua, req = runtime()
     lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Otherton Map' }} }}")

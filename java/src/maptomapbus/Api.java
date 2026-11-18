@@ -82,6 +82,24 @@ public final class Api {
         }
     }
 
+    /**
+     * On a dedicated server: remove a zombie the way the /removezombies command
+     * does (NetworkZombiePacker.deleteZombie tells the clients, then it leaves the
+     * world). False if it couldn't.
+     */
+    public static boolean serverRemoveZombie(Object zombie) {
+        try {
+            Object packer = Game.callStatic("zombie.popman.NetworkZombiePacker", "getInstance", new Class<?>[0]);
+            Game.call(packer, "deleteZombie", new Class<?>[] {Game.cls("zombie.characters.IsoZombie")}, zombie);
+            Game.call(zombie, "removeFromWorld", new Class<?>[0]);
+            Game.call(zombie, "removeFromSquare", new Class<?>[0]);
+            return true;
+        } catch (Throwable t) {
+            Log.error("serverRemoveZombie", t);
+            return false;
+        }
+    }
+
     /** Warm the OS file cache with the destination's map files (background thread). */
     public static void prefetch(String dirs) {
         Prefetch.start(dirs);

@@ -175,12 +175,55 @@ def test_arrival_puts_up_booth_and_bus_at_once():
     lua.execute("""setClock(9, 1, 10)
         fire('OnClientCommand', MapToMapBus.MOD_ID, 'arriving', PLAYER, { stop = 'tv_depot', playerNum = 0 })
         for i = 1, 10 do fire('OnTick') end""")
+    h.check(e("MapToMapBus.stops.tv_depot.booth") is None,
+            "'arriving' from a player with no ticket to that stop is ignored")
+    # The ticket office hurries the stop for a rider whose ticket goes there.
+    lua.execute("""MapToMapBus.hurryStop('tv_depot')
+        for i = 1, 10 do fire('OnTick') end""")
     h.check(e("MapToMapBus.stops.tv_depot.booth") is not None,
             "a rider arriving gets the booth put up within a few ticks, not at the next game minute")
     h.check(e("#VEHICLES") == 1 and e("MapToMapBus.busInBay(MapToMapBus.stops.tv_depot)") is not None,
             "and the bus that is due parked in its bay")
     lua.execute("for i = 1, 30 do fire('OnTick') end")
     h.check(e("#VEHICLES") == 1, "once both are in it stops looking (no second bus)")
+
+
+def test_booth_goes_up_as_its_ground_loads():
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("""setClock(9, 1, 13)
+        fire('LoadGridsquare', getCell():getGridSquare(1, 1, 0))
+        for i = 1, 10 do fire('OnTick') end""")
+    h.check(e("MapToMapBus.stops.tv_depot.booth") is None, "a square far from any stop loading does nothing")
+    lua.execute("""local s = MapToMapBus.stops.tv_depot
+        fire('LoadGridsquare', getCell():getGridSquare(s.x, s.y, 0))
+        for i = 1, 10 do fire('OnTick') end""")
+    h.check(e("MapToMapBus.stops.tv_depot.booth") is not None,
+            "the stop's ground loading puts its booth up within a few ticks, with no game minute passing")
+    h.check(e("#VEHICLES") == 0, "and no bus outside its window")
+
+
+def test_arrival_clears_zombies_from_the_bay():
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("""setClock(9, 1, 13); fire('EveryOneMinute')
+        local s = MapToMapBus.stops.tv_depot
+        local b, L = s.booth, MapToMapBus.LAYOUT[s.booth.f]
+        BAYSQ = getCell():getGridSquare(b.x + L.bus[1] + 1, b.y + L.bus[2] + 1, 0)
+        ZED = { zombie = true }
+        function ZED:removeFromWorld() self.gone = true end
+        function ZED:removeFromSquare() BAYSQ.movers = {} end
+        BAYSQ.movers = { ZED }
+        instanceof = function(o, cls) return cls == 'IsoZombie' and type(o) == 'table' and o.zombie == true end
+        setClock(9, 1, 10)
+        MapToMapBus.hurryStop('tv_depot')
+        for i = 1, 20 do fire('OnTick') end""")
+    h.check(e("MapToMapBus.stops.tv_depot.booth") is not None and e("#VEHICLES") == 0 and not e("ZED.gone"),
+            "a zombie in the bay holds a timetabled bus back (it waits for the bay to clear)")
+    lua.execute("""MapToMapBus.hurryStop('tv_depot', true)
+        for i = 1, 20 do fire('OnTick') end""")
+    h.check(e("ZED.gone") is True and e("#VEHICLES") == 1,
+            "for an arriving rider the zombie is taken away and the bus parks at once")
 
 
 def test_no_lua_next():
@@ -248,19 +291,6 @@ def test_cars_in_the_bay():
     lua.execute("getCell():getGridSquare(51700, 47553, 0).vehicle = car(false); fire('EveryOneMinute')")
     h.check(e("ModData.getOrCreate('MapToMapBus').booths.tv_car") is not None and e("#REMOVED") == 1,
             "a wreck the map left there: cleared, and the booth goes up")
-
-
-def test_old_live_trophy_goes():
-    lua, _ = world()
-    e = lua.eval
-    lua.execute("""Z = { md = { MapToMapBus = 'tv_depot' } }
-        function Z:hasModData() return true end
-        function Z:getModData() return self.md end
-        function Z:isDead() return false end
-        function Z:removeFromWorld() self.removed = true end
-        function Z:removeFromSquare() end
-        fire('OnZombieUpdate', Z)""")
-    h.check(e("Z.removed") is True, "a live trophy zombie from an older version is taken away")
 
 
 def test_quiet_when_nothing_changes():
