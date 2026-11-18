@@ -96,12 +96,12 @@ end
 -- price is in the stop menu).
 local function fareOf(lineId)
 	local item = M.fare(lineId)
-	local base, perKm = M.fareRate(lineId)
-	if base <= 0 and perKm <= 0 then return getText("IGUI_MapToMapBus_Free") end
+	local base, perMile = M.fareRate(lineId)
+	if base <= 0 and perMile <= 0 then return getText("IGUI_MapToMapBus_Free") end
 	local script = getScriptManager():FindItem(item)
 	local name = script and script:getDisplayName() or item
-	if perKm <= 0 then return base .. " x " .. name end
-	return getText("IGUI_MapToMapBus_FareRate", base .. " x " .. name, string.format("%.2f", perKm))
+	if perMile <= 0 then return base .. " x " .. name end
+	return getText("IGUI_MapToMapBus_FareRate", base .. " x " .. name, string.format("%.2f", perMile))
 end
 
 -- Every stop on a line, whatever map it is on (the express: every hub).

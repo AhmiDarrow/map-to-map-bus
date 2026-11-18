@@ -36,8 +36,8 @@ option MapToMapBus.FareCount = {
 	type = integer, min = 0, max = 1000, default = 10, page = MapToMapBus, translation = MapToMapBus_FareCount,
 }
 
-option MapToMapBus.FarePerKm = {
-	type = double, min = 0, max = 10, default = 0.05, page = MapToMapBus, translation = MapToMapBus_FarePerKm,
+option MapToMapBus.FarePerMile = {
+	type = double, min = 0, max = 16, default = 0.08, page = MapToMapBus, translation = MapToMapBus_FarePerMile,
 }
 
 option MapToMapBus.LocalLines = {
@@ -60,8 +60,8 @@ option MapToMapBus.SlowHoundFare = {
 	type = integer, min = 0, max = 1000, default = 2, page = MapToMapBus, translation = MapToMapBus_SlowHoundFare,
 }
 
-option MapToMapBus.SlowHoundFarePerKm = {
-	type = double, min = 0, max = 10, default = 0.25, page = MapToMapBus, translation = MapToMapBus_SlowHoundFarePerKm,
+option MapToMapBus.SlowHoundFarePerMile = {
+	type = double, min = 0, max = 16, default = 0.40, page = MapToMapBus, translation = MapToMapBus_SlowHoundFarePerMile,
 }
 
 option MapToMapBus.DoxsonSprint = {
@@ -76,8 +76,8 @@ option MapToMapBus.DoxsonSprintFare = {
 	type = integer, min = 0, max = 1000, default = 20, page = MapToMapBus, translation = MapToMapBus_DoxsonSprintFare,
 }
 
-option MapToMapBus.DoxsonSprintFarePerKm = {
-	type = double, min = 0, max = 10, default = 0.08, page = MapToMapBus, translation = MapToMapBus_DoxsonSprintFarePerKm,
+option MapToMapBus.DoxsonSprintFarePerMile = {
+	type = double, min = 0, max = 16, default = 0.13, page = MapToMapBus, translation = MapToMapBus_DoxsonSprintFarePerMile,
 }
 
 option MapToMapBus.Megabust = {
@@ -92,8 +92,8 @@ option MapToMapBus.MegabustFare = {
 	type = integer, min = 0, max = 1000, default = 10, page = MapToMapBus, translation = MapToMapBus_MegabustFare,
 }
 
-option MapToMapBus.MegabustFarePerKm = {
-	type = double, min = 0, max = 10, default = 0.04, page = MapToMapBus, translation = MapToMapBus_MegabustFarePerKm,
+option MapToMapBus.MegabustFarePerMile = {
+	type = double, min = 0, max = 16, default = 0.06, page = MapToMapBus, translation = MapToMapBus_MegabustFarePerMile,
 }
 
 option MapToMapBus.Trailwaze = {
@@ -108,16 +108,16 @@ option MapToMapBus.TrailwazeFare = {
 	type = integer, min = 0, max = 1000, default = 3, page = MapToMapBus, translation = MapToMapBus_TrailwazeFare,
 }
 
-option MapToMapBus.TrailwazeFarePerKm = {
-	type = double, min = 0, max = 10, default = 0.25, page = MapToMapBus, translation = MapToMapBus_TrailwazeFarePerKm,
+option MapToMapBus.TrailwazeFarePerMile = {
+	type = double, min = 0, max = 16, default = 0.40, page = MapToMapBus, translation = MapToMapBus_TrailwazeFarePerMile,
 }
 
 option MapToMapBus.AutoStops = {
 	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_AutoStops,
 }
 
-option MapToMapBus.BusSpeed = {
-	type = integer, min = 10, max = 200, default = 70, page = MapToMapBus, translation = MapToMapBus_BusSpeed,
+option MapToMapBus.BusSpeedMph = {
+	type = integer, min = 6, max = 125, default = 45, page = MapToMapBus, translation = MapToMapBus_BusSpeedMph,
 }
 
 option MapToMapBus.MinRideSeconds = {

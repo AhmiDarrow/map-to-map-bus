@@ -259,7 +259,12 @@ public final class RideScreen {
 
     private static String word(int i, Object... args) {
         String s = words[i];
-        for (int k = 0; k < args.length; k++) s = s.replace("%" + (k + 1), String.valueOf(args[k]));
+        // The game's getText hands strings back with Java format markers ("%1$s"),
+        // the English defaults here use plain "%1": fill both.
+        for (int k = 0; k < args.length; k++) {
+            s = s.replaceAll("%" + (k + 1) + "(\\$[sdf])?",
+                    java.util.regex.Matcher.quoteReplacement(String.valueOf(args[k])));
+        }
         return s;
     }
 

@@ -89,7 +89,12 @@ end
 -- Without the Java side only rides within the loaded maps run, behind the
 -- simple fade overlay.
 
+-- On a server the server does it (it owns the player): see the ticket office.
 local function protect(p, on)
+	if isClient() then
+		sendClientCommand(p, M.MOD_ID, "protect", { on = on, playerNum = p:getPlayerNum() })
+		return
+	end
 	if on then
 		local ok, v = pcall(function() return p:isGhostMode() end)
 		trip.wasGhost = ok and v or false
@@ -121,6 +126,7 @@ local function calmRadius()
 end
 
 local function calm(p)
+	if isClient() then return end   -- on a server, the server calms them
 	local list = getCell():getZombieList()
 	local px, py = p:getX(), p:getY()
 	local CALM_RADIUS = calmRadius()
@@ -145,6 +151,16 @@ local function release()
 		pcall(function() zed:setUseless(wasUseless) end)
 	end
 	trip.calmed = nil
+end
+
+-- Put the rider at x,y,z. On a server the server moves them (as an admin
+-- teleport, which anti-cheat knows), and only to their ticket's stop.
+local function moveTo(p, x, y, z)
+	if isClient() then
+		sendClientCommand(p, M.MOD_ID, "move", { x = x, y = y, z = z, playerNum = p:getPlayerNum() })
+	else
+		p:teleportTo(x, y, z)
+	end
 end
 
 local function stopTrip(p)
@@ -230,12 +246,12 @@ local function tick()
 			return finish(p, false, "IGUI_MapToMapBus_AddFailed")
 		end
 	elseif trip.phase == "teleport" then
-		p:teleportTo(trip.stop.x + 0.5, trip.stop.y + 0.5, trip.stop.z)
+		moveTo(p, trip.stop.x + 0.5, trip.stop.y + 0.5, trip.stop.z)
 		trip.phase, trip.t = "arrive", 0
 	elseif trip.phase == "arrive" then
 		local sq = landing(trip.stop.x, trip.stop.y, trip.stop.z)
 		if sq or trip.t > 600 then
-			if sq then p:teleportTo(sq:getX() + 0.5, sq:getY() + 0.5, sq:getZ()) end
+			if sq then moveTo(p, sq:getX() + 0.5, sq:getY() + 0.5, sq:getZ()) end
 			-- Behind the ride screen, wait for the stop's booth (and its bus, if
 			-- one is due) to be put up, so they are there when it lifts.
 			sendClientCommand(p, M.MOD_ID, "arriving", { stop = trip.stop.id, playerNum = p:getPlayerNum() })
@@ -255,7 +271,7 @@ local function tick()
 			if trip.java and MapToMapBusJava.rideNote then pcall(MapToMapBusJava.rideNote, "") end
 			-- The booth may have gone up since we landed: stand at its kerb.
 			local sq = stop.booth and landing(stop.x, stop.y, stop.z)
-			if sq then p:teleportTo(sq:getX() + 0.5, sq:getY() + 0.5, sq:getZ()) end
+			if sq then moveTo(p, sq:getX() + 0.5, sq:getY() + 0.5, sq:getZ()) end
 			rideCost(p, trip.hours)
 			if trip.java and M.option("AdvanceClock", true) ~= false then MapToMapBusJava.advanceClock(trip.hours) end
 			HaloTextHelper.addGoodText(p, getText("IGUI_MapToMapBus_Arrived", trip.stop.name))
@@ -365,6 +381,9 @@ local function onServerCommand(module, command, args)
 				.. tostring(args.to) .. ", " .. tostring(args.line) .. "): refunded")
 			sendClientCommand(player, M.MOD_ID, "refund", { ticket = args.ticket, playerNum = player:getPlayerNum() })
 		end
+	elseif command == "moveSelf" then
+		-- The server has no Java side to move us: move ourselves, as in single player.
+		pcall(function() player:teleportTo(args.x, args.y, args.z) end)
 	elseif command == "denied" then
 		HaloTextHelper.addBadText(player, getText(args.reason or "IGUI_MapToMapBus_NoRoute"))
 	end
@@ -391,7 +410,7 @@ local function rideDetails(from, to, line, fare)
 	table.insert(out, getText("IGUI_MapToMapBus_Fare", fare))
 	local hours = M.tripHours(from, to)
 	local km = M.distanceKm(from, to)
-	table.insert(out, km and getText("IGUI_MapToMapBus_Trip", string.format("%.0f", km), string.format("%.1f", hours))
+	table.insert(out, km and getText("IGUI_MapToMapBus_Trip", string.format("%.0f", km * M.MILES_PER_KM), string.format("%.1f", hours))
 		or getText("IGUI_MapToMapBus_TripHours", string.format("%.1f", hours)))
 	if M.option("AdvanceClock", true) == false or isClient() then
 		table.insert(out, getText("IGUI_MapToMapBus_NoClock"))

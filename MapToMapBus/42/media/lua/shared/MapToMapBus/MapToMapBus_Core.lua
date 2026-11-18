@@ -32,8 +32,8 @@ M.stopOrder = M.stopOrder or {}
 --   "local"   runs within one map, between the stops that list it.
 --   "link"    runs between maps, between the stops that list it (one or two a map).
 --   "any"     (lines added by other mods, by default) between maps, any stop that lists it.
--- fare, farePerKm: the line's fare when the sandbox has no <id>Fare and
---   <id>FarePerKm: a base, plus this much per km of the ride.
+-- fare, farePerMile: the line's fare when the sandbox has no <id>Fare and
+--   <id>FarePerMile: a base, plus this much per mile of the ride.
 -- zombie: { outfit, female }: no longer used (each line's trophy is painted
 --   into its bus's skin by tools/make_bus_model.py); kept for mods that set it.
 function M.addLine(def)
@@ -59,10 +59,10 @@ function M.addStop(def)
 	M.stops[def.id] = def
 end
 
-M.addLine{ id = "SlowHound", zombie = { outfit = "Retiree", female = 0 }, kind = "local", offset = 0, fare = 2, farePerKm = 0.25,    name = "Slow Hound",    color = { 0.55, 0.65, 0.85 }, motto = "Leave the driving to someone else." }
-M.addLine{ id = "DoxsonSprint", zombie = { outfit = "FitnessInstructor", female = 100 }, kind = "express", offset = 2, fare = 20, farePerKm = 0.08, name = "Doxson Sprint", color = { 0.90, 0.55, 0.20 }, motto = "Nonstop, mostly." }
-M.addLine{ id = "Megabust", zombie = { outfit = "Hobbo", female = 0 }, kind = "link", offset = 4, fare = 10, farePerKm = 0.04,     name = "Megabust",      color = { 0.95, 0.80, 0.15 }, motto = "Fares from ten dollars. Seats from none." }
-M.addLine{ id = "Trailwaze", zombie = { outfit = "Ranger", female = 0 }, kind = "local", offset = 6, fare = 3, farePerKm = 0.25,    name = "Trailwaze",     color = { 0.35, 0.75, 0.45 }, motto = "The long way, every way." }
+M.addLine{ id = "SlowHound", zombie = { outfit = "Retiree", female = 0 }, kind = "local", offset = 0, fare = 2, farePerMile = 0.40,    name = "Slow Hound",    color = { 0.55, 0.65, 0.85 }, motto = "Leave the driving to someone else." }
+M.addLine{ id = "DoxsonSprint", zombie = { outfit = "FitnessInstructor", female = 100 }, kind = "express", offset = 2, fare = 20, farePerMile = 0.13, name = "Doxson Sprint", color = { 0.90, 0.55, 0.20 }, motto = "Nonstop, mostly." }
+M.addLine{ id = "Megabust", zombie = { outfit = "Hobbo", female = 0 }, kind = "link", offset = 4, fare = 10, farePerMile = 0.06,     name = "Megabust",      color = { 0.95, 0.80, 0.15 }, motto = "Fares from ten dollars. Seats from none." }
+M.addLine{ id = "Trailwaze", zombie = { outfit = "Ranger", female = 0 }, kind = "local", offset = 6, fare = 3, farePerMile = 0.40,    name = "Trailwaze",     color = { 0.35, 0.75, 0.45 }, motto = "The long way, every way." }
 
 -- Sandbox ------------------------------------------------------------------
 
@@ -110,24 +110,26 @@ end
 
 -- Fares go by distance: a base fare plus so much a km of the ride, so a hop
 -- across town costs a few dollars and a ride to another map a good deal more.
--- A line's own <id>Fare and <id>FarePerKm options, else its addLine fare and
--- farePerKm, else FareCount and FarePerKm (lines added by other mods).
+-- A line's own <id>Fare and <id>FarePerMile options, else its addLine fare and
+-- farePerMile, else FareCount and FarePerMile (lines added by other mods).
+-- Fares and speeds are in US units (the game is set in Kentucky); distances
+-- are worked out in km inside.
 -- Returns the base and the price per km.
 function M.fareRate(lineId)
 	local line = lineId and M.lines[lineId]
 	local base = lineId and sv(lineId .. "Fare", nil)
 	if base == nil then base = line and line.fare or sv("FareCount", 10) end
-	local perKm = lineId and sv(lineId .. "FarePerKm", nil)
-	if perKm == nil then perKm = line and line.farePerKm or sv("FarePerKm", 0.05) end
-	return math.max(0, tonumber(base) or 0), math.max(0, tonumber(perKm) or 0)
+	local perMile = lineId and sv(lineId .. "FarePerMile", nil)
+	if perMile == nil then perMile = line and line.farePerMile or sv("FarePerMile", 0.08) end
+	return math.max(0, tonumber(base) or 0), math.max(0, tonumber(perMile) or 0)
 end
 
 -- The fare for a ride from `from` to `to` on a line (without stops: the base
 -- fare). Returns the item type and how many.
 function M.fare(lineId, from, to)
-	local base, perKm = M.fareRate(lineId)
+	local base, perMile = M.fareRate(lineId)
 	local km = from and to and M.rideKm(from, to) or 0
-	return tostring(sv("FareItem", "Base.Money")), math.floor(base + perKm * km + 0.5)
+	return tostring(sv("FareItem", "Base.Money")), math.floor(base + perMile * km * M.MILES_PER_KM + 0.5)
 end
 
 -- Clock --------------------------------------------------------------------
@@ -144,11 +146,23 @@ M.civilDays = civilDays
 -- Whole calendar days since the game started (day 0 = the start date). Counted
 -- from the game's own date, not its world age, which is anchored at 07:00 and
 -- would count a game started before 07:00 a day early.
+-- The world's start date (year, month, day; month and day 1-based). From the
+-- sandbox settings, as the game itself sets it (SandboxOptions.applySettings:
+-- 1993 + StartYear - 1): a multiplayer client's GameTime keeps its built-in
+-- start date (2012), so on a server the timetable read from it was 19 years off.
+local function startDate(gt)
+	local y = SandboxVars and tonumber(SandboxVars.StartYear)
+	local m = SandboxVars and tonumber(SandboxVars.StartMonth)
+	local d = SandboxVars and tonumber(SandboxVars.StartDay)
+	if y and m and d then return 1992 + y, m, d end
+	return gt:getStartYear(), gt:getStartMonth() + 1, gt:getStartDay() + 1
+end
+
 function M.dayIndex()
 	local gt = getGameTime()
 	-- GameTime months and days are 0-based.
-	return civilDays(gt:getYear(), gt:getMonth() + 1, gt:getDay() + 1)
-		- civilDays(gt:getStartYear(), gt:getStartMonth() + 1, gt:getStartDay() + 1)
+	local sy, sm, sd = startDate(gt)
+	return civilDays(gt:getYear(), gt:getMonth() + 1, gt:getDay() + 1) - civilDays(sy, sm, sd)
 end
 
 function M.hour() return getGameTime():getTimeOfDay() end
@@ -480,6 +494,12 @@ end
 -- sandbox ride length is used. The clock moves forward by this on arrival.
 
 local EARTH_KM = 6371
+M.MILES_PER_KM = 0.621371
+
+-- The bus's speed in km/h, from the sandbox Bus speed (mph).
+function M.busKmh()
+	return math.max(6, tonumber(sv("BusSpeedMph", 45)) or 45) / M.MILES_PER_KM
+end
 
 function M.distanceKm(a, b)
 	if a.lat and a.lon and b.lat and b.lon then
@@ -500,15 +520,13 @@ end
 function M.rideKm(from, to)
 	local km = M.distanceKm(from, to)
 	if km then return km end
-	local speed = math.max(10, tonumber(sv("BusSpeed", 70)) or 70)
-	return math.max(0, tonumber(sv("TravelHours", 6)) or 6) * speed
+	return math.max(0, tonumber(sv("TravelHours", 6)) or 6) * M.busKmh()
 end
 
 function M.tripHours(from, to)
 	local km = from and to and M.distanceKm(from, to)
 	if not km then return math.max(0, tonumber(sv("TravelHours", 6)) or 6) end
-	local speed = math.max(10, tonumber(sv("BusSpeed", 70)) or 70)
-	return km / speed + math.max(0, tonumber(sv("StopHours", 0.5)) or 0.5)
+	return km / M.busKmh() + math.max(0, tonumber(sv("StopHours", 0.5)) or 0.5)
 end
 
 -- What the rider has toward the fare: the fare item, and for money, each

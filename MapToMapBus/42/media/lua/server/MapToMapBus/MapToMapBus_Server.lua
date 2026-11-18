@@ -103,8 +103,119 @@ local function onTicket(command, player, args)
 	end
 end
 
+-- Riders on a server -----------------------------------------------------------
+-- On a server the rider's own client can't move them or make them safe (the
+-- server owns both, and anti-cheat flags a client that jumps). So the client
+-- asks, and the server does it the way its own admin commands do (through the
+-- Java side: GameServer.sendTeleport, setGodMod/setGhostMode plus
+-- sendPlayerExtraInfo). Only riders with an open ticket, only to their ticket's
+-- stop. While a rider is protected the server also calms the zombies round them
+-- (it owns the zombies too).
+
+local protected = {}   -- player -> { calmed = { zombie -> wasUseless } }
+local MOVE_REACH = 60  -- tiles from the ticket's stop a move may land (landing search, kerb)
+
+local function calmRadius()
+	return math.max(0, tonumber(M.option("GraceCalmRadius", 18)) or 18)
+end
+
+local function calmAround(player, state)
+	local list = getCell():getZombieList()
+	local px, py, r = player:getX(), player:getY(), calmRadius()
+	for i = 0, list:size() - 1 do
+		local zed = list:get(i)
+		if zed and not zed:isDead() and math.abs(zed:getX() - px) < r and math.abs(zed:getY() - py) < r then
+			pcall(function() zed:setTarget(nil) end)
+			if state.calmed[zed] == nil then
+				local was = false
+				pcall(function() was = zed:isUseless() end)
+				state.calmed[zed] = was
+				pcall(function() zed:setUseless(true) end)
+			end
+		end
+	end
+end
+
+local function setSafe(player, on)
+	local done = MapToMapBusJava and MapToMapBusJava.serverProtect and MapToMapBusJava.serverProtect(player, on)
+	if not done then
+		pcall(function() player:setGhostMode(on) end)
+		pcall(function() player:setGodMod(on) end)
+	end
+	-- Remembered on the player, so one who drops mid-ride is made normal again
+	-- when they are next seen (a reconnect, a restart).
+	pcall(function() player:getModData().MapToMapBusSafe = on or nil end)
+end
+
+local function protectRider(player, on)
+	if on then
+		if not protected[player] then
+			protected[player] = { calmed = {} }
+			setSafe(player, true)
+		end
+		return
+	end
+	local state = protected[player]
+	protected[player] = nil
+	if state then
+		for zed, was in pairs(state.calmed) do pcall(function() zed:setUseless(was) end) end
+	end
+	setSafe(player, false)
+end
+M.protectRider = protectRider
+
+local calmTick = 0
+Events.OnTick.Add(function()
+	if not isServer() then return end
+	calmTick = calmTick + 1
+	if calmTick % 10 ~= 0 then return end
+	for player, state in pairs(protected) do
+		local ok = pcall(calmAround, player, state)
+		if not ok then protected[player] = nil end
+	end
+end)
+
+-- A rider who dropped mid-ride (their ride never ended) is let go the next
+-- time the server sees them, so nobody keeps god mode from a bus.
+Events.EveryOneMinute.Add(function()
+	if not isServer() then return end
+	local players = getOnlinePlayers()
+	for i = 0, players:size() - 1 do
+		local p = players:get(i)
+		local ok, safe = pcall(function() return p:getModData().MapToMapBusSafe end)
+		if ok and safe and not protected[p] then
+			print("[MapToMapBus] " .. who(p) .. " was still safe from a ride that never ended: back to normal")
+			pcall(setSafe, p, false)
+		end
+	end
+end)
+
+local function onRiderCommand(command, player, args)
+	if command == "protect" then
+		if args.on then
+			if not openTicket(player, args) then return end
+			protectRider(player, true)
+		else
+			protectRider(player, false)
+		end
+	elseif command == "move" then
+		local t = openTicket(player, args)
+		local stop = t and M.stops[t.to]
+		local x, y, z = tonumber(args.x), tonumber(args.y), tonumber(args.z) or 0
+		if not (stop and x and y) or math.abs(x - stop.x) > MOVE_REACH or math.abs(y - stop.y) > MOVE_REACH then
+			print("[MapToMapBus] ticket office: refused to move " .. who(player) .. " to " .. tostring(x) .. "," .. tostring(y)
+				.. " (not their ticket's stop)")
+			return
+		end
+		local done = MapToMapBusJava and MapToMapBusJava.serverTeleport and MapToMapBusJava.serverTeleport(player, x, y, z)
+		-- Without the Java side on the server, the client moves itself (as before).
+		if not done then reply(player, "moveSelf", { x = x, y = y, z = z, playerNum = args.playerNum }) end
+	end
+end
+
 local function onClientCommand(module, command, player, args)
 	if module ~= M.MOD_ID or not args then return end
+	if command == "protect" or command == "move" then return onRiderCommand(command, player, args) end
 	if command == "refund" or command == "done" then return onTicket(command, player, args) end
 	-- A rider is landing at a stop: get its booth and bus in now.
 	if command == "arriving" then
@@ -125,7 +236,7 @@ local function onClientCommand(module, command, player, args)
 	if not takeFare(player, args.line, from, to) then return deny(player, "IGUI_MapToMapBus_NoFare", args) end
 	nextTicket = nextTicket + 1
 	local item, count = M.fare(args.line, from, to)
-	tickets[riderKey(player, args)] = { id = nextTicket, item = item, count = count, at = nowMs() }
+	tickets[riderKey(player, args)] = { id = nextTicket, item = item, count = count, at = nowMs(), to = to.id }
 	print("[MapToMapBus] ticket office: ticket " .. nextTicket .. " to " .. who(player) .. ", " .. args.line .. " "
 		.. from.id .. " -> " .. to.id .. ", fare " .. count .. " x " .. item)
 	reply(player, "depart", { from = from.id, to = to.id, line = args.line, playerNum = args.playerNum, ticket = nextTicket })

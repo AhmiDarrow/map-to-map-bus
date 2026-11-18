@@ -253,12 +253,12 @@ def test_ticket_office():
     close = False
     lua.execute("setClock(9, 5, 10)")   # Megabust: first day 1, shifted four
     fare = e("select(2, MapToMapBus.fare('Megabust', MapToMapBus.stops.tv_depot, MapToMapBus.stops.ky_muldraugh))")
-    check(fare == 27, f"the Megabust to another map: $10 plus 4c a km of the ride (420 km estimated): {fare}")
+    check(fare == 26, f"the Megabust to another map: $10 plus 6c a mile of the ride (270 miles estimated): {fare}")
     cmd, _, left = ride(51740, 47543, 30)
-    check(cmd == "depart" and left == 3, "on time with 30 money: departs, fare of 27 taken")
+    check(cmd == "depart" and left == 4, "on time with 30 money: departs, fare of 26 taken")
     ticket = e("SENT[#SENT].args.ticket")
     lua.execute(f"fire('OnClientCommand', 'MapToMapBus', 'ride', P, {{ from = 'tv_depot', to = 'ky_muldraugh', line = 'Megabust' }})")
-    check(str(e("SENT[#SENT].args.reason")) == "IGUI_MapToMapBus_AlreadyRiding" and e("P.money()") == 3,
+    check(str(e("SENT[#SENT].args.reason")) == "IGUI_MapToMapBus_AlreadyRiding" and e("P.money()") == 4,
           "a second ticket while the first is open: refused, nothing taken")
     lua.execute(f"fire('OnClientCommand', 'MapToMapBus', 'refund', P, {{ ticket = {ticket} }})")
     check(e("P.money()") == 30, "a refund gives the fare back, from the ticket office")
@@ -268,8 +268,8 @@ def test_ticket_office():
     cmd, why, left = ride(51740, 47543, 20)
     check(cmd == "denied" and why == "IGUI_MapToMapBus_NoFare" and left == 20, "short of the fare: denied, nothing taken")
     cmd, _, left = ride(51740, 47543, 5, bundles=1)
-    check(cmd == "depart" and left == 78 and e("P.bundles()") == 0,
-          "5 bills and a $100 bundle pay 27: the bundle is opened, 78 in bills back")
+    check(cmd == "depart" and left == 79 and e("P.bundles()") == 0,
+          "5 bills and a $100 bundle pay 26: the bundle is opened, 79 in bills back")
     cmd, why, _ = ride(51000, 47000, 15)
     check(cmd == "denied" and why == "IGUI_MapToMapBus_TooFar", "away from the stop: denied")
     cmd, why, _ = ride(51740, 47543, 15, to="ky_rosewood")
@@ -309,8 +309,59 @@ def test_ticket_office_other_world():
     lua.execute("setClock(9, 5, 10); SENT = {}; P = makePlayer(10624, 9885, 30)")
     lua.execute("fire('OnClientCommand', 'MapToMapBus', 'ride', P, { from = 'ky_muldraugh', to = 'tv_depot', line = 'Megabust' })")
     last = lua.eval("SENT[#SENT]")
-    check(str(last.command) == "depart" and lua.eval("P.money()") == 3,
+    check(str(last.command) == "depart" and lua.eval("P.money()") == 4,
           "ride to a world not in the save departs and takes the fare")
+
+
+def test_day_count_on_a_multiplayer_client():
+    lua, req = runtime()
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("setClock(9, 3, 10)")
+    check(e("MapToMapBus.dayIndex()") == 3, "single player: day 3 from the game clock's start date")
+    # A multiplayer client: GameTime keeps its built-in start date (2012), but the
+    # sandbox settings (sent by the server) say 9 July 1993 (StartYear 1 = 1993).
+    lua.execute("""START = { y = 2012, m = 7, d = 23 }
+        SandboxVars.StartYear, SandboxVars.StartMonth, SandboxVars.StartDay = 1, 7, 9""")
+    check(e("MapToMapBus.dayIndex()") == 3,
+          f"a server's client counts days from the sandbox start date, not GameTime's 2012 ({e('MapToMapBus.dayIndex()')})")
+    check(e("MapToMapBus.nextServiceDay('SlowHound') - MapToMapBus.dayIndex()") < 8,
+          "so the next bus is days away, not 6985")
+
+
+def test_server_moves_and_protects_riders():
+    lua, req = runtime()
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("""LOTS = List({ 'Testville', 'Muldraugh, KY' })
+        isServer = function() return true end
+        MOVES, SAFE = {}, {}
+        MapToMapBusJava = {
+            serverTeleport = function(p, x, y, z) table.insert(MOVES, { x = x, y = y }) return true end,
+            serverProtect = function(p, on) table.insert(SAFE, on) return true end }
+        setClock(9, 5, 10); SENT = {}; P = makePlayer(51740, 47543, 30)
+        P.md = {}; function P:getModData() return self.md end
+        function P:getUsername() return 'rider' end""")
+    lua.execute("fire('OnClientCommand', 'MapToMapBus', 'protect', P, { on = true })")
+    check(e("#SAFE") == 0, "no ticket: no protection")
+    lua.execute("fire('OnClientCommand', 'MapToMapBus', 'ride', P, { from = 'tv_depot', to = 'ky_muldraugh', line = 'Megabust' })")
+    check(str(e("SENT[#SENT].command")) == "depart", "the ride is sold")
+    lua.execute("fire('OnClientCommand', 'MapToMapBus', 'protect', P, { on = true })")
+    check(e("SAFE[1]") is True and e("P.md.MapToMapBusSafe") is True,
+          "with a ticket the server makes the rider safe (and remembers it on the player)")
+    lua.execute("mul = MapToMapBus.stops.ky_muldraugh")
+    lua.execute("fire('OnClientCommand', 'MapToMapBus', 'move', P, { x = 1000, y = 1000, z = 0 })")
+    check(e("#MOVES") == 0, "a move anywhere but the ticket's stop is refused")
+    lua.execute("fire('OnClientCommand', 'MapToMapBus', 'move', P, { x = mul.x + 3, y = mul.y - 2, z = 0 })")
+    check(e("#MOVES") == 1 and e("MOVES[1].x") == e("mul.x + 3"), "a move to the ticket's stop: the server teleports them")
+    lua.execute("fire('OnClientCommand', 'MapToMapBus', 'protect', P, { on = false })")
+    check(e("SAFE[2]") is False and e("P.md.MapToMapBusSafe") is None, "the end of the grace: back to normal")
+    # A rider who dropped mid-ride is let go when next seen.
+    lua.execute("""P.md.MapToMapBusSafe = true
+        getOnlinePlayers = function() return List({ P }) end
+        fire('EveryOneMinute')""")
+    check(e("SAFE[#SAFE]") is False and e("P.md.MapToMapBusSafe") is None,
+          "a rider still marked safe with no ride going is made normal again")
 
 
 def test_auto_stops_for_unloaded_world():
@@ -365,12 +416,12 @@ def test_trip_hours():
     km = e("MapToMapBus.distanceKm(mul, sq)")
     check(600 < km < 700, f"Muldraugh to Springfield's Square is {km:.0f} km by great circle")
     h = e("MapToMapBus.tripHours(mul, sq)")
-    check(abs(h - (km / 70 + 0.5)) < 1e-6, f"at 70 km/h plus half an hour of stops that is {h:.1f} h")
+    check(abs(h - (km / (45 / 0.621371) + 0.5)) < 1e-6, f"at 45 mph plus half an hour of stops that is {h:.1f} h")
     check(e("MapToMapBus.tripHours(tv, mul)") == 5, "no coordinates on one side: the sandbox ride length")
     lua.execute("a = { map = 'M', x = 0, y = 0 }; b = { map = 'M', x = 3000, y = 4000 }")
     check(abs(e("MapToMapBus.distanceKm(a, b)") - 5) < 1e-9, "same map without coordinates: a tile is a metre")
-    lua.execute("SandboxVars.MapToMapBus.BusSpeed = 100")
-    check(abs(e("MapToMapBus.tripHours(mul, sq)") - (km / 100 + 0.5)) < 1e-6, "the bus speed option changes the trip")
+    lua.execute("SandboxVars.MapToMapBus.BusSpeedMph = 60")
+    check(abs(e("MapToMapBus.tripHours(mul, sq)") - (km / (60 / 0.621371) + 0.5)) < 1e-6, "the bus speed option (mph) changes the trip")
 
 
 def test_spawn_region_stops():
@@ -547,12 +598,13 @@ def test_options():
     lua.execute("mul, lou = MapToMapBus.stops['ky_muldraugh'], MapToMapBus.stops['ky_louisville']")
     km0 = e("MapToMapBus.distanceKm(mul, lou)")
     t = e("select(2, MapToMapBus.fare('Trailwaze', mul, lou))")
-    check(t == int(3 + 0.25 * km0 + 0.5), f"Trailwaze Muldraugh to Louisville: $3 plus 25c a km ({km0:.0f} km): {t}")
-    lua.execute("SandboxVars.MapToMapBus.TrailwazeFarePerKm = 0")
-    check(e("select(2, MapToMapBus.fare('Trailwaze', mul, lou))") == 3, "TrailwazeFarePerKm 0: the base fare only")
+    mi0 = km0 * 0.621371
+    check(t == int(3 + 0.40 * mi0 + 0.5), f"Trailwaze Muldraugh to Louisville: $3 plus 40c a mile ({mi0:.0f} miles): {t}")
+    lua.execute("SandboxVars.MapToMapBus.TrailwazeFarePerMile = 0")
+    check(e("select(2, MapToMapBus.fare('Trailwaze', mul, lou))") == 3, "TrailwazeFarePerMile 0: the base fare only")
     km = e("MapToMapBus.distanceKm(MapToMapBus.stops['ky_muldraugh'], MapToMapBus.stops['ky_louisville'])")
     hours = e("MapToMapBus.tripHours(MapToMapBus.stops['ky_muldraugh'], MapToMapBus.stops['ky_louisville'])")
-    check(abs(hours - (km / 70 + 2)) < 1e-9, "time at stops (StopHours) is added to the driving time")
+    check(abs(hours - (km / (45 / 0.621371) + 2)) < 1e-9, "time at stops (StopHours) is added to the driving time")
     sb = (ROOT / "MapToMapBus" / "42" / "media" / "sandbox-options.txt").read_text(encoding="utf-8")
     tr = json.loads((LUA / "shared" / "Translate" / "EN" / "Sandbox.json").read_text(encoding="utf-8"))
     names = re.findall(r"option MapToMapBus[.](\w+)", sb)

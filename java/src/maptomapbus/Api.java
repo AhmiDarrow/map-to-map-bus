@@ -44,6 +44,44 @@ public final class Api {
         return LiveMount.commit();
     }
 
+    // ---------- on a server: move and protect a rider the way the game's own
+    // admin commands do, so the client follows and anti-cheat knows it was meant.
+
+    /**
+     * On a dedicated server: teleport a player (GameServer.sendTeleport, as the
+     * /teleportto command does: it tells their client and resets the speed and
+     * no-clip checks). False if it couldn't.
+     */
+    public static boolean serverTeleport(Object player, double x, double y, double z) {
+        try {
+            Game.callStatic("zombie.network.GameServer", "sendTeleport",
+                    new Class<?>[] {Game.cls("zombie.characters.IsoPlayer"), float.class, float.class, float.class},
+                    player, (float) x, (float) y, (float) z);
+            return true;
+        } catch (Throwable t) {
+            Log.error("serverTeleport", t);
+            return false;
+        }
+    }
+
+    /**
+     * On a dedicated server: make a rider a ghost that can't be hurt (or undo
+     * it), and tell every client, as the /godmode command does. False if it couldn't.
+     */
+    public static boolean serverProtect(Object player, boolean on) {
+        try {
+            Game.call(player, "setGhostMode", new Class<?>[] {boolean.class, boolean.class}, on, true);
+            Game.call(player, "setGodMod", new Class<?>[] {boolean.class, boolean.class}, on, true);
+            Game.callStatic("zombie.network.GameServer", "sendPlayerExtraInfo",
+                    new Class<?>[] {Game.cls("zombie.characters.IsoPlayer"), Game.cls("zombie.core.raknet.UdpConnection"), boolean.class},
+                    player, null, true);
+            return true;
+        } catch (Throwable t) {
+            Log.error("serverProtect", t);
+            return false;
+        }
+    }
+
     /** Warm the OS file cache with the destination's map files (background thread). */
     public static void prefetch(String dirs) {
         Prefetch.start(dirs);
