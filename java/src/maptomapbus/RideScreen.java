@@ -506,7 +506,9 @@ public final class RideScreen {
                 Log.error("ride screen texture; drawing it in rectangles instead", t);
             }
         }
-        // Fallback: step here, draw runs of one colour as rectangles.
+        // Fallback: step here, draw runs of one colour as rectangles. An upload can fail on the
+        // render thread, which leaves the scene thread running: stop it before stepping here.
+        if (producer != null) stopProducer();
         if (!sceneFree()) return;   // the scene thread is finishing its last step
         if (fallbackPace == null) fallbackPace = new Pacer();
         step(sc, fallbackPace.next(ns));
@@ -604,8 +606,19 @@ public final class RideScreen {
         java.util.regex.Pattern.compile("%1(\\$[sdf])?"), java.util.regex.Pattern.compile("%2(\\$[sdf])?"),
     };
 
+    /** The last fill of each word: the HUD asks for the same text every frame. */
+    private static final java.util.Map<Integer, Object[]> wordMemo = new java.util.concurrent.ConcurrentHashMap<>();
+
     static String word(int i, Object... args) {
         String s = words[i];
+        Object[] memo = wordMemo.get(i);
+        if (memo != null && memo[0] == s && java.util.Arrays.equals((Object[]) memo[1], args)) return (String) memo[2];
+        String filled = fill(s, args);
+        wordMemo.put(i, new Object[] {s, args.clone(), filled});
+        return filled;
+    }
+
+    private static String fill(String s, Object[] args) {
         // The game's getText hands strings back with Java format markers ("%1$s"),
         // the English defaults here use plain "%1": fill both.
         for (int k = 0; k < args.length && k < ARG.length; k++) {

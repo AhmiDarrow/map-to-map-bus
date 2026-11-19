@@ -15,5 +15,6 @@ public final class PatchIngameExit {
     public static void enter() {
         RideScreen.reset();
         LiveMount.reset();
+        Relocate.atWorldExit();
     }
 }

@@ -148,8 +148,11 @@ local function setSafe(player, on, state)
 	if MapToMapBusJava and MapToMapBusJava.pauseBody then pcall(MapToMapBusJava.pauseBody, player, on and true or false) end
 	local god = on or (state and state.wasGod) or false
 	local ghost = on or (state and state.wasGhost) or false
-	local done = MapToMapBusJava and MapToMapBusJava.serverProtect and god == ghost
-		and MapToMapBusJava.serverProtect(player, god)
+	local done = false
+	if MapToMapBusJava and MapToMapBusJava.serverProtect and god == ghost then
+		local ok, r = pcall(MapToMapBusJava.serverProtect, player, god)
+		done = ok and r
+	end
 	if not done then
 		pcall(function() player:setGhostMode(ghost) end)
 		pcall(function() player:setGodMod(god) end)
@@ -376,15 +379,54 @@ end)
 
 -- Every minute: lapsed tickets are settled (refunded if the rider never
 -- arrived), and a rider who dropped mid-ride is made normal again when seen.
+local function username(player)
+	local ok, name = pcall(function() return player:getUsername() end)
+	return ok and name and tostring(name) or nil
+end
+
 Events.EveryOneMinute.Add(function()
 	local now = nowMs()
+	local players, here = nil, nil
+	if isServer() then
+		players, here = getOnlinePlayers(), {}
+		for i = 0, players:size() - 1 do here[players:get(i)] = true end
+	end
 	for key, t in pairs(tickets) do
-		if now - t.at >= ticketMs() then closeTicket(t.player, key, t, false, "lapsed") end
+		if now - t.at >= ticketMs() then
+			if t.arrived or t.count <= 0 or not here then
+				-- (single player: the client settles its own ride, and may still be mounting the map)
+				closeTicket(t.player, key, t, false, "lapsed")
+			elseif here and not here[t.player] then
+				-- Gone before arriving: the fare waits for them (paid when next seen).
+				local name = username(t.player)
+				if name then
+					local held = ModData.getOrCreate("MapToMapBusRefunds")
+					held[name] = held[name] or {}
+					table.insert(held[name], { item = t.item, count = t.count })
+				end
+				closeTicket(t.player, key, t, false, "lapsed before arriving; refund held for the rider")
+			else
+				closeTicket(t.player, key, t, true, "lapsed before arriving")
+			end
+		end
 	end
 	if not isServer() then return end
-	local players = getOnlinePlayers()
-	local here = {}
-	for i = 0, players:size() - 1 do here[players:get(i)] = true end
+	local held = ModData and ModData.exists("MapToMapBusRefunds") and ModData.get("MapToMapBusRefunds") or nil
+	if held then
+		for i = 0, players:size() - 1 do
+			local p = players:get(i)
+			local name = username(p)
+			local list = name and held[name]
+			if list then
+				held[name] = nil
+				for _, r in ipairs(list) do
+					local ok = pcall(giveBack, p, r)
+					print("[MapToMapBus] ticket office: held refund " .. (ok and "paid" or "FAILED") .. " to " .. who(p)
+						.. " (" .. tostring(r.count) .. " x " .. tostring(r.item) .. ")")
+				end
+			end
+		end
+	end
 	for key, state in pairs(protected) do
 		if not here[state.player] then   -- left mid-ride: their zombies go back to normal
 			release(state)
@@ -446,6 +488,12 @@ local function onRiderCommand(command, player, args)
 		-- Without the Java side on the server, the client moves itself (as before).
 		if not done then reply(player, "moveSelf", { x = x, y = y, z = z, playerNum = args.playerNum }) end
 	end
+end
+
+-- Single player: the client teleports the rider itself; the ticket still has to know they arrived.
+function M.markArrived(player)
+	local t = tickets[riderKey(player)]
+	if t then t.arrived = true end
 end
 
 local function onClientCommand(module, command, player, args)

@@ -66,12 +66,18 @@ final class PixelFont {
         return f;
     }
 
+    /** Characters drawn with another's glyph (accents dropped, or '?'): text is drawn every frame. */
+    private final java.util.Map<Integer, Glyph> substitutes = new java.util.concurrent.ConcurrentHashMap<>();
+
     private Glyph glyph(int cp) {
         Glyph g = glyphs.get(cp);
         if (g != null) return g;
+        g = substitutes.get(cp);
+        if (g != null) return g;
         String base = Normalizer.normalize(new String(Character.toChars(cp)), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
-        if (!base.isEmpty() && (g = glyphs.get(base.codePointAt(0))) != null) return g;
-        return glyphs.get((int) '?');
+        if (base.isEmpty() || (g = glyphs.get(base.codePointAt(0))) == null) g = glyphs.get((int) '?');
+        substitutes.put(cp, g);
+        return g;
     }
 
     private static int advance(Glyph g, boolean bold) {

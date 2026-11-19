@@ -58,13 +58,14 @@ public final class ZoneFile {
                 List<Rec> recs = readMap(folder);
                 if (gen != generation) return;
                 results.put(dir, recs);
+                if (gen != generation) results.remove(dir, recs);
                 Log.info("read " + recs.size() + " zones for " + dir + " off the game thread in " + (System.currentTimeMillis() - t0) + " ms");
             } catch (Throwable e) {
                 if (gen != generation) return;
                 results.put(dir, e);
                 Log.info("could not read the zones of " + dir + " in Java (" + e.getMessage() + "); Lua will read them");
             } finally {
-                running.remove(dir);
+                running.remove(dir, Thread.currentThread());
             }
         }, "MapToMapBus-zones");
         t.setDaemon(true);
@@ -94,6 +95,7 @@ public final class ZoneFile {
     /** Forget every preloaded map (a ride ended, failed, or the world closed). */
     static void reset() {
         generation++;
+        running.clear();   // an older worker drops its result; a new preload must not wait on it
         results.clear();
     }
 

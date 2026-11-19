@@ -211,6 +211,7 @@ local function moveTo(p, x, y, z)
 		sendClientCommand(p, M.MOD_ID, "move", { x = x, y = y, z = z, playerNum = p:getPlayerNum() })
 	else
 		p:teleportTo(x, y, z)
+		if M.markArrived then M.markArrived(p) end
 	end
 end
 
@@ -366,8 +367,12 @@ local function tick()
 		local stop = trip.stop
 		trip.calmed = trip.calmed or {}
 		if trip.t % 10 == 0 then calm(p) end
-		local booths = M.option("Booths", true) ~= false
-		local ready = (not booths or stop.booth) and (not stop.booth or not M.busDue(stop) or M.busInBay(stop))
+		-- Checked every 10 ticks, as calm: busDue walks the lines and their stops.
+		if trip.t % 10 == 0 or trip.ready == nil then
+			local booths = M.option("Booths", true) ~= false
+			trip.ready = (not booths or stop.booth) and (not stop.booth or not M.busDue(stop) or M.busInBay(stop)) or false
+		end
+		local ready = trip.ready
 		-- Until settleUntil (the ride's shortest time plus a little): a stop that
 		-- can't have a booth doesn't hold the rider past that.
 		local now = nowMs()
@@ -377,7 +382,7 @@ local function tick()
 			local sq = stop.booth and landing(stop.x, stop.y, stop.z)
 			if sq then moveTo(p, sq:getX() + 0.5, sq:getY() + 0.5, sq:getZ()) end
 			rideCost(p, trip.hours)
-			if trip.java and M.option("AdvanceClock", true) ~= false then MapToMapBusJava.advanceClock(trip.hours) end
+			if trip.java and M.option("AdvanceClock", true) ~= false then pcall(MapToMapBusJava.advanceClock, trip.hours) end
 			HaloTextHelper.addGoodText(p, getText("IGUI_MapToMapBus_Arrived", trip.stop.name))
 			finish(p, true)
 		end

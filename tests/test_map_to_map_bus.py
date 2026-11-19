@@ -358,6 +358,11 @@ def test_moved_map():
           "geometry zones too, point by point")
     check(e("still[1].x") == 7 and e("still[1].y") == 8, "a map that was not moved keeps its zones")
     check(e("pts[1].posX") == 500 and e("pts[1].posY") == 600 + 56064, "its spawn points move")
+    lua.execute("""
+        FILES['media/maps/Moved Map/roomtones.lua'] = [[objects = { { name = 'Hum', type = 'RoomTone', x = 5, y = 6, z = 0 } }]]
+        reloadLuaFile('media/maps/Moved Map/roomtones.lua')
+        tones = objects""")
+    check(e("tones[1].x") == 5 and e("tones[1].y") == 6 + 56064, "its room tones move too")
     check(e("pts[2].worldX") is None and e("pts[2].posX") == 610 and e("pts[2].posY") == 920 + 56064,
           "old-style spawn points (300-tile cells) are made absolute and moved")
     check(e("#MapToMapBus.spawnPointsOf('media/maps/Moved Map/spawnpoints.lua')") == 2

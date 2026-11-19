@@ -61,6 +61,9 @@ public final class Relocate {
     /** Map folder -> {dx, dy} in cells, for every folder in the plan (0,0 included). */
     private static volatile Map<String, int[]> shifts = Collections.emptyMap();
     private static String planKey;
+    /** Single player: the plan of the world being played. Mid-session re-plans (a mounted map joins
+     *  the map list and reorders it) keep every folder where it already is. */
+    private static volatile Map<String, int[]> sessionPlan;
     /** Loaded game objects already moved, and by how much: they are cached across games. */
     private static final Map<Object, int[]> applied = Collections.synchronizedMap(new IdentityHashMap<>());
     private static final Map<Object, String> appliedDir = Collections.synchronizedMap(new IdentityHashMap<>());
@@ -77,6 +80,11 @@ public final class Relocate {
     static Map<String, int[]> currentShifts() {
         ensurePlan(false);
         return shifts;
+    }
+
+    /** The game left its world: the next one plans afresh. */
+    public static void atWorldExit() {
+        sessionPlan = null;
     }
 
     /** IsoMetaGrid.CreateStep1: the world is loading; in single player, read and keep the save's record. */
@@ -102,7 +110,8 @@ public final class Relocate {
         String key = String.join(";", order);
         if (!persist && key.equals(planKey)) return;
 
-        Map<String, int[]> fixed = persist ? readRecord(order) : Collections.emptyMap();
+        Map<String, int[]> fixed = persist ? readRecord(order)
+                : sessionPlan != null ? sessionPlan : Collections.<String, int[]>emptyMap();
         Map<String, int[]> plan;
         try {
             plan = plan(order, fixed);
@@ -114,6 +123,7 @@ public final class Relocate {
         shifts = Collections.unmodifiableMap(plan);
         planKey = key;
         if (persist) writeRecord(plan);
+        if (persist || sessionPlan != null) sessionPlan = shifts;
         if (changed) {
             describe(plan);
             reapply();
@@ -498,12 +508,14 @@ public final class Relocate {
         int[] had = applied.get(o);
         int ddx = want[0] - (had == null ? 0 : had[0]);
         int ddy = want[1] - (had == null ? 0 : had[1]);
+        // Recorded before moving: a move can re-enter here (WorldMapData.onLoaded is patched).
+        int[] prev = applied.put(o, want);
         try {
             if (ddx != 0 || ddy != 0) m.move(o, ddx, ddy);
-            applied.put(o, want);
             appliedDir.put(o, dir);
             movers.put(o, m);
         } catch (Throwable t) {
+            if (prev == null) applied.remove(o); else applied.put(o, prev);
             Log.error("moving " + o.getClass().getSimpleName() + " of " + dir, t);
         }
     }

@@ -307,6 +307,20 @@ def test_reload_moves_stop():
             "after a load the stop is at its booth's kerb again")
 
 
+def test_moved_map_stop_stays_on_its_booth():
+    """A load of a moved map: the saved booth is in moved coordinates, so the stop is not moved again."""
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("""MapToMapBusJava = { shiftX = function(d) return 0 end,
+        shiftY = function(d) if d == 'Testville' then return 1000 end return 0 end }
+        STORE = { MapToMapBus = { booths = { tv_depot = { x = 51700, y = 48600, z = 0, f = 'E' } }, buses = {} } }""")
+    lua.execute("fire('OnInitGlobalModData')")
+    lua.execute("MapToMapBus.ensureAutoStops(); MapToMapBus.ensureAutoStops()")
+    h.check(e("MapToMapBus.stops.tv_depot.x") == 51701 and e("MapToMapBus.stops.tv_depot.y") == 48601,
+            "the stop stays on its booth's kerb")
+    h.check(e("MapToMapBus.stops.tv_depot.y0") == 47543 + 1000, "its registered spot moves with the map")
+
+
 def test_registered_spot():
     lua, _ = world()
     e = lua.eval

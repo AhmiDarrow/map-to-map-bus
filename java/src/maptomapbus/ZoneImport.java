@@ -58,7 +58,7 @@ public final class ZoneImport {
                     continue;
                 }
                 // On a live mount the zone kinds vanilla registers only at load come in too.
-                boolean live = LiveMount.committing;
+                boolean live = LiveMount.committing && LiveMount.committingDirs.contains(dir);
                 Log.info("no saved zones on " + dir + "; importing them from its objects.lua");
                 long t0 = System.currentTimeMillis();
                 List<ZoneFile.Rec> recs = Relocate.shiftRecs(dir, ZoneFile.take(dir, Game.directoryString("media/maps/" + dir + "/")));

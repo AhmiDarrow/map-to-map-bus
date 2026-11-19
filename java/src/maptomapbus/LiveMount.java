@@ -45,6 +45,8 @@ public final class LiveMount {
     private static volatile int generation;
     /** True while commit() runs processZones, so ZoneImport registers every zone kind. */
     static volatile boolean committing;
+    /** The folders being committed: only they get the zone kinds vanilla registers at load. */
+    static volatile java.util.Set<String> committingDirs = java.util.Collections.emptySet();
     static final AtomicInteger cellsParsed = new AtomicInteger();
     static volatile int cellsTotal = 1;
     private static List<Object> pending;     // MapFiles parsed and waiting for the commit
@@ -147,13 +149,20 @@ public final class LiveMount {
             loadCell.setAccessible(true);
             Method postLoad = loaderCls.getDeclaredMethod("postLoad");
             postLoad.setAccessible(true);
-            List<int[]> cells = new ArrayList<>();
-            List<Object> owners = new ArrayList<>();
+            // One job per cell, its folders in order: folders of one world may share a cell, and two
+            // threads must not load into the same scratch cell (vanilla loads a cell's folders in turn).
+            Map<Long, List<Object>> byCell = new java.util.LinkedHashMap<>();
             for (Object mf : files) {
                 for (Object h : ((Map<?, ?>) Game.get(mf, "infoHeaders")).values()) {
-                    cells.add(new int[] {(Integer) h.getClass().getField("cellX").get(h), (Integer) h.getClass().getField("cellY").get(h)});
-                    owners.add(mf);
+                    int hx = (Integer) h.getClass().getField("cellX").get(h), hy = (Integer) h.getClass().getField("cellY").get(h);
+                    byCell.computeIfAbsent(((long) hx << 32) | (hy & 0xffffffffL), k -> new ArrayList<>()).add(mf);
                 }
+            }
+            List<int[]> cells = new ArrayList<>();
+            List<List<Object>> owners = new ArrayList<>();
+            for (Map.Entry<Long, List<Object>> e : byCell.entrySet()) {
+                cells.add(new int[] {(int) (e.getKey() >> 32), (int) (long) e.getKey()});
+                owners.add(e.getValue());
             }
             int threads = Math.max(1, Math.min(6, Runtime.getRuntime().availableProcessors() - 2));
             AtomicInteger next = new AtomicInteger();
@@ -166,8 +175,10 @@ public final class LiveMount {
                         int k;
                         while ((k = next.getAndIncrement()) < cells.size() && failure[0] == null && gen == generation) {
                             int[] c = cells.get(k);
-                            loadCell.invoke(loader, owners.get(k), c[0], c[1]);
-                            cellsParsed.incrementAndGet();
+                            for (Object mf : owners.get(k)) {
+                                loadCell.invoke(loader, mf, c[0], c[1]);
+                                cellsParsed.incrementAndGet();
+                            }
                         }
                         postLoad.invoke(loader);
                     } catch (Throwable e) {
@@ -301,6 +312,7 @@ public final class LiveMount {
                     Object parsed = getCellData.invoke(scratch, cx, cy);
                     if (parsed == null) continue;
                     Object existing = getCellData.invoke(live, cx, cy);
+                    if (existing == parsed) continue;   // shared with an earlier folder of this world: already in
                     if (existing == null) {
                         setCellData.invoke(live, cx, cy, parsed);
                         undo.newCells.add(new int[] {cx, cy});
@@ -356,11 +368,13 @@ public final class LiveMount {
             undo = null;   // committed: nothing above is taken back from here on
             // zones: processZones runs ZoneImport for maps with no zones (every zone kind, as this is a
             // live mount), then indexes everything. Chunk loading still waits: it reads these zones.
+            committingDirs = new java.util.HashSet<>(dirs);
             committing = true;
             try {
                 gridCls.getMethod("processZones").invoke(live);
             } finally {
                 committing = false;
+                committingDirs = java.util.Collections.emptySet();
             }
             CHUNK_LOCK.unlock();
             locked = false;

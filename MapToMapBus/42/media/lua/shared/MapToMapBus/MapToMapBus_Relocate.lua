@@ -83,7 +83,8 @@ function M.afterMapFile(file)
 	local dx, dy = M.shiftOf(dir)
 	if dx == 0 and dy == 0 then return end
 	local name = file:gsub("\\", "/"):match("([^/]+)$")
-	if name == "objects.lua" then
+	if name == "objects.lua" or name == "roomtones.lua" or name == "spawnOrigins.lua" then
+		-- vanilla reads all three into the global objects
 		M.shiftZones(objects, dx, dy)
 	elseif name == "regions.lua" then
 		M.shiftZones(regions, dx, dy)
@@ -128,9 +129,13 @@ function M.placeStops()
 			s.authorX, s.authorY = s.authorX or spotX, s.authorY or spotY
 			local nx, ny = s.authorX + c[1], s.authorY + c[2]
 			if spotX ~= nx or spotY ~= ny then
-				local ox, oy = nx - spotX, ny - spotY
-				s.x, s.y = s.x + ox, s.y + oy
-				if s.x0 then s.x0, s.y0 = nx, ny end
+				if s.booth then
+					-- x/y are on the booth's kerb, saved in moved coordinates: only the spot moves
+					s.x0, s.y0 = nx, ny
+				else
+					s.x, s.y = s.x + (nx - spotX), s.y + (ny - spotY)
+					if s.x0 then s.x0, s.y0 = nx, ny end
+				end
 				M.stopsMoved = true
 			end
 			local b = s.boothAt
