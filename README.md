@@ -9,9 +9,9 @@ A Project Zomboid Build 42 mod (id `MapToMapBus`) that runs scheduled buses betw
 ## In short
 
 1. Every town's bus stop gets a **booth**: a ticket kiosk and shelter, on the roadside.
-2. Each of the four **lines** calls on its own day of the week, and its bus waits beside the booth from dawn to dusk, time enough to get across town to it. All of it is sandbox options.
+2. Four **lines** call at the stops. The buses between maps run every day; the local lines each call on their own day of the week. A bus waits beside the booth from dawn to dusk, time enough to get across town to it. All of it is sandbox options.
 3. Right-click the booth or the bus, read the **timetable**, pick a ride and pay the fare.
-4. The **ride screen** plays for at least 60 seconds while the destination loads. You step off at the other booth; the clock has moved on by the trip's length; and the bus honks that it's in, which draws the dead: for 10 seconds (Arrival grace) they haven't noticed you yet.
+4. The **ride screen** plays for at least 60 seconds while the destination loads, and holds until its booth and bus are in. You step off at the other booth (in single player the clock has moved on by the trip's length), and the bus honks that it's in, which draws the dead: for 10 seconds (Arrival grace) they haven't noticed you yet.
 
 ## The booth and the bus
 
@@ -23,7 +23,7 @@ Every bus carries a trophy on its ram: a dead zombie built from the game's own b
 
 - **Building it:** a booth is built the moment its stop's ground first loads, and is saved with the world from then on. Only the bus comes and goes. Stops can name their booth's spot; all of vanilla Kentucky's do, each checked against the map. Other stops get the nearest open ground: the booth and kerb stay off the road, and the bus bay goes on a street, against a curb if there is one.
 - **What it can't do:** nothing can pick it up, scrap it or knock it down.
-- **The bus:** while a line's bus is in, it stands in the bay beside the booth and sounds its horn, which nearby zombies hear too. It's gone when the bus leaves.
+- **The bus:** while a line's bus is in, it stands in the bay beside the booth and gives a short "beep beep" on its horn, which nearby zombies hear too. It's gone when the bus leaves.
 - **Parked cars:** the bay is cleared of wrecks the map left there, never of a car anyone has used. A booth waits for your car to move.
 
 ## Routes
@@ -32,10 +32,10 @@ Each map has one **hub**: in vanilla Kentucky, Louisville. A map mod names its o
 
 | Line | Route | Calls | Fare (base + per mile) | Motto |
 | --- | --- | --- | --- | --- |
-| **Doxson Sprint** | Express: hub to hub, between maps | day 3, then weekly | $20 + 13¢ | Nonstop, mostly. |
+| **Doxson Sprint** | Express: hub to hub, between maps | every day | $20 + 13¢ | Nonstop, mostly. |
 | **Slow Hound** | Local: half of a map's towns and its hub | day 1, then weekly | $2 + 40¢ | Leave the driving to someone else. |
 | **Trailwaze** | Local: the other half and the hub | day 7, then weekly | $3 + 40¢ | The long way, every way. |
-| **Megabust** | Cheap link: one town per map to the other maps' link towns | day 5, then weekly | $10 + 6¢ | Fares from ten dollars. Seats from none. |
+| **Megabust** | Cheap link: one town per map to the other maps' link towns | every day | $10 + 6¢ | Fares from ten dollars. Seats from none. |
 
 For example, to get from Riverside, KY to a town on another map:
 - **Through the hubs:** the Trailwaze to Louisville, the Doxson Sprint to the other map's hub, then that map's local line to the town.
@@ -53,8 +53,8 @@ Right-click the booth or the bus, or press the interact key beside it: **Bus sto
   - the latest bus news
 - **While a line's bus is in:** **<line> to <stop> (fare)**, one entry for each stop on its route, with that ride's own price. Each ride's tooltip says:
   - the route and the fare
-  - the distance and the hours on the road
-  - when it gets in, e.g. "about 19:40 the next day"
+  - the distance in miles
+  - in single player, when it gets in, e.g. "about 19:40 the next day"
   - how long you'll go unnoticed after you step off
 - **Otherwise:** the day and hour of each line's next bus.
 
@@ -62,14 +62,17 @@ Right-click the booth or the bus, or press the interact key beside it: **Bus sto
 
 ### The ride
 
-The ride screen stays up for at least 60 seconds, however fast the map loads. A pixel bus drives a Kentucky road, dodging zombies and running some over. The sky starts at the hour you left and time-lapses through the trip, and a progress bar follows the map loading. While it's up, the rider is a ghost and can't be hurt. Their body waits too, from boarding until they're off the bus: wounds don't bleed or heal and infection doesn't grow, so a bleeding rider arrives bleeding, not dead (or healed).
+The ride screen stays up for at least 60 seconds, however fast the map loads. A pixel bus drives a Kentucky road, its wheels turning and its body leaning into lane changes. The driver looks ahead and swerves round zombies in the road, or runs them down: a zombie is either hit or passed with a clear gap, never through the bus. Some grab on and are dragged along the side until they fall off. Blood sprays differently on every hit, lands on the road and streaks down the bus, dripping off as it rides (rain washes it away faster). Now and then, about one ride in six, you pass someone by the road being pulled down by a pack of them. The status line counts down the miles to go, and a progress bar follows the map loading.
+
+- **The sky and weather:** in single player the sky starts at the hour you left and time-lapses through the trip. On a server, where the clock doesn't move for a ride, it shows the game's own time as it goes by. Rain and snow follow the game's weather.
+- **Smooth on a busy game:** the scene is drawn on its own thread at a steady 60 frames a second, so the game hitching while it loads the destination doesn't stutter the animation. While it's up, the rider is a ghost and can't be hurt. Their body waits too, from boarding until they're off the bus: wounds don't bleed or heal and infection doesn't grow, so a bleeding rider arrives bleeding, not dead (or healed).
 
 On arrival:
-- **Where you land:** on the booth's kerb at the destination.
-- **The clock:** it moves forward by the trip. That's the real distance between the towns at 45 mph, plus half an hour at stops.
-- **You:** you take the hunger, thirst, tiredness and boredom of those hours.
+- **Where you land:** on the booth's kerb at the destination. You're moved there as soon as the ride starts, hidden and safe behind the ride screen, so the stop's ground loads during the ride; its booth and bus go up as it comes in. If they aren't in when the shortest ride is over, the screen holds ("securing the stop") for up to 30 seconds more.
+- **The clock (single player):** it moves forward by the trip. That's the real distance between the towns at 45 mph, plus half an hour at stops.
+- **You:** you take the hunger, thirst, tiredness and boredom of those hours (on a server too, though the clock doesn't move). Your body waits on the bus: wounds don't bleed or heal.
 - **Sharing the bus (servers):** when other players are online, a paid bus waits 2 minutes at the stop for more passengers. You sit aboard behind the ride screen, the bus standing at the stop and a countdown showing, safe from everything; press Interact to get off and get your fare back. If the last rider gets off (or leaves the game), the countdown is off and the bus simply carries on its normal day at the stop. Others see "leaves in 1:30 (1 aboard)" in the stop menu and can still get on, even after the line's window closes. Everyone aboard leaves together, each for their own stop. Alone on the server it leaves at once. An option.
-- **Arrival grace:** the bus honks that it has arrived, which draws zombies; for 10 seconds they don't notice you and nothing can hurt you. Zombies right at the stop (within 8 tiles) are cleared away in the first 10 seconds, as if the bus scattered them, and the rest within 18 tiles stand idle, so even a crowded city stop can't pin you. A bus parked for your arrival doesn't sound its horn. All of it is options.
+- **Arrival grace:** the bus honks that it has arrived, which draws zombies; for 10 seconds they don't notice you and nothing can hurt you. Zombies right at the stop (within 8 tiles) are cleared away in the first 10 seconds, as if the bus scattered them, and the rest within 18 tiles stand idle, so even a crowded city stop can't pin you. The bus honks only as the ride screen lifts, never while you're still behind it. All of it is options.
 
 ## Stops
 
@@ -171,10 +174,10 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Time at stops (hours) | `StopHours` | 0.5 (0–12) | Added to every trip's driving time (distance at the bus speed) for stops along the way. |
 | Rides take time | `AdvanceClock` | on | On, the clock moves forward by the trip's length when you arrive (single player only: on a server the clock is shared, so it doesn't move for one rider). Off, you arrive at the hour you left. |
 | Ride toll (percent of a day's rate) | `RideToll` | 100 (0–300) | How much hunger, thirst, tiredness and boredom the hours on the bus cost you, also on a server where the clock doesn't move. 100 is an ordinary day's rate, 0 none. |
-| Bus stop booths | `Booths` | on | Builds a ticket booth at each stop the first time a player comes within 70 tiles, clearing grass and bushes where it goes. Off, stops are served within Stop size of their spot and no bus parks or sounds its horn. Booths already built stay. |
+| Bus stop booths | `Booths` | on | Builds a ticket booth at each stop as soon as its ground first loads, clearing grass and bushes where it goes. Off, stops are served within Stop size of their spot and no bus parks or sounds its horn. Booths already built stay. |
 | Booth search (tiles) | `BoothSearchTiles` | 40 (8–80) | How far from a stop's point a booth may go, for stops with no booth spot of their own. Capped at what is loaded round a player standing at the stop (about 44 tiles in single player). |
-| Bus parks at the stop | `ParkedBus` | on | While a line's bus is in, it stands beside the booth (it waits for its bay to clear of cars, zombies and people, and appears once a player is within 70 tiles). Off, no parked bus and no horn. |
-| Bus horn | `BusHorn` | on | The parked bus sounds its horn when it pulls in (needs Bus parks at the stop). |
+| Bus parks at the stop | `ParkedBus` | on | While a line's bus is in, it stands beside the booth (it waits for its bay to clear of cars, zombies and people, and is put in as its ground loads). Off, no parked bus and no horn. |
+| Bus horn | `BusHorn` | on | The parked bus gives a short "beep beep" when it pulls in on its timetable, and as an arriving rider's ride screen lifts (needs Bus parks at the stop). |
 | Horn draws zombies (tiles) | `HornZombieRadius` | 30 (0–150) | How far away zombies hear the horn. 0: they don't. |
 | Say when the bus is in | `Announce` | on | A message over your head when a bus pulls in at the stop you're at. |
 | Bus news | `BusNews` | on | When a line's bus pulls in, every player is told, wherever they are (on a server, everyone online). |
@@ -186,7 +189,7 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 - **Riders are moved and kept safe by the server:** the client asks, and the server teleports the rider the way its own admin teleport does (so anti-cheat knows it was meant), makes them a ghost that can't be hurt, and calms the zombies around them during the grace. Only a rider with an open ticket, and only to their ticket's stop. A rider who drops mid-ride is made normal again the next time the server sees them. This needs ZombieBuddy and this mod's Java on the server too; without them, the rider's own client does the moving, as in single player. Tested on a local dedicated server (Project Zomboid Dedicated Server, Build 42.22) with default anti-cheat, as a normal player.
 - **Adding a map mid-game:** single player only. On a server, the admin enables the maps.
 - **The clock:** shared on a server, so it doesn't jump for one rider; the hours on the bus still cost hunger, thirst and tiredness (Ride toll). The ride's tooltip says so.
-- **Tickets:** one open ticket per rider (per account and character, whatever a client claims). A failed ride is refunded, but only before the rider reached the other stop. A rider who disconnects mid-ride gets that ticket settled when they next buy one: refunded if they never arrived. An open ticket lapses after 30 minutes; a server restart in between loses the refund.
+- **Tickets:** one open ticket per rider (per account and character, whatever a client claims). A failed ride is refunded, but only before the rider reached the other stop. A rider who disconnects mid-ride gets that ticket settled when they next buy one: refunded if they never arrived. An open ticket lapses after 30 minutes (Ticket lasts); a server restart in between loses the refund.
 - **What a modified client can't do:** move a rider anywhere but their ticket's stop (at most three moves, at the stop's own level), keep god or ghost mode after the ticket is closed or lapsed, get a refund after arriving, open a second ticket, or flood the server (excess commands are ignored and logged once a minute).
 - **Logs:** the server prints a `[MapToMapBus]` line for each ticket sold, refused, refunded or used, each booth placed, each bus parked or gone, and each wreck cleared from a bay.
 
@@ -204,7 +207,7 @@ Many maps sit on the same spot: Real USA covers the whole country, including whe
 
 ## Good to know
 
-- **Booths and buses are in before you are:** a stop's booth is built, and its bus parks, as soon as the ground it stands on is loaded. That's when a server starts for the stop players spawn at, and while an arriving rider's ride screen is still up, so both are there when you see the stop. After that, the timetable tends stops within 70 tiles of a player. Bus news goes out when the bus is due, wherever the players are.
+- **Booths and buses are in before you are:** a stop's booth is built, and its bus parks, as soon as the ground it stands on is loaded. That's when a server starts for the stop players spawn at, and while an arriving rider's ride screen is still up, so both are there when you see the stop. After that, the timetable tends stops within 70 tiles of a player (Stops tended within). Bus news goes out when the bus is due, wherever the players are.
 - **A booth clears its ground:** grass and bushes where it stands go, and a wreck the map left in the bus bay is removed. A car anyone has driven or moved stays, and the bus waits for it to leave. Zombies standing in the bay hold a timetabled bus back; for a rider arriving they're taken away, so the bus is in when the ride screen lifts.
 - **The bus waits for its bay:** a car, a zombie or a person standing in the bay keeps the bus from parking until they move.
 - **No booth room:** a stop with no open ground near it has no booth and no parked bus; it is served anywhere within Stop size of its spot.
@@ -242,12 +245,12 @@ Details are in [`docs/DESIGN.md`](docs/DESIGN.md).
 | Path | What it is |
 | --- | --- |
 | `MapToMapBus/` | The mod folder, as it goes into `Zomboid/mods` or a Workshop item's `Contents/mods` |
-| `java/src/maptomapbus/` | The Java side: live mount, zone reader and import, ride screen, clock, grid bounds, explored-map fix |
-| `java/test/` | `RenderPreview` renders a ride-screen frame to a PNG; `ZoneFileCheck` times the zone reader on a map. No game needed |
+| `java/src/maptomapbus/` | The Java side: live mount, zone reader and import, ride screen and its scene, clock, grid bounds, explored-map fix, maps moved apart (`Relocate`), the self-test, the body pause on the bus, and `PatchFix` (makes sure every game class the mod patches is patched) |
+| `java/test/` | `RenderPreview` renders a ride-screen frame to a PNG, `ClipPreview` a clip; `ZoneFileCheck` times the zone reader on a map. No game needed |
 | `docs/DESIGN.md` | How it works, why, and the in-game test results |
 | `docs/ride-screen-preview.html` | Browser preview of the ride screen |
 | `tests/test_map_to_map_bus.py` | Mock-runtime Lua tests: timetable, routes, tickets, zones, options, news, timetable window (needs `pip install lupa`) |
-| `tests/test_booths.py` | Booth placement and the parked bus, against a mock world |
+| `tests/test_booths.py` | Booth placement, the parked bus, the horn and arrival timing, against a mock world |
 | `tools/build_java.py` | Builds the jar. Refuses one whose hook code calls anything non-public |
 | `tools/make_tiles.py` | Draws the booth and bus tiles and writes the tile pack (`docs/tiles-preview.png`) |
 | `tools/review_stops.py` | Reads a map's cells around each stop and finds booth spots off the road with the bay on the street; draws `docs/stops/<id>.png` (dev tool, needs KnoxMap's `knoxlots.exe`) |
