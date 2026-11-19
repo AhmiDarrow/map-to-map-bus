@@ -1,6 +1,6 @@
 # Map to Map Bus
 
-![The ride screen at dusk: a Megabust bus on a Kentucky road, zombies along the verge](docs/img/ride-dusk.png)
+![The ride screen at dusk: the bus on a Kentucky road, blood on its nose, zombies along the verge and burning wrecks behind](docs/img/ride-dusk.png)
 
 A Project Zomboid Build 42 mod (id `MapToMapBus`) that runs scheduled buses between towns and to **any map you have installed and enabled**: vanilla Kentucky or any map mod. You keep the same save and the same character. A ride to a map that isn't loaded yet adds it to the running world while the bus drives, so there's no reload and no other mod is loaded again.
 
@@ -61,6 +61,12 @@ Right-click the booth or the bus, or press the interact key beside it: **Bus sto
 **Bus news:** when a line's bus pulls in, every player is told, wherever they are; on a server, that's everyone online.
 
 ### The ride
+
+<p>
+<img src="docs/img/ride-night-rain.png" width="32%" alt="A rainy night: headlights on, the cabin lit, zombies on the road">
+<img src="docs/img/ride-snow.png" width="32%" alt="Snow falling on the ride, smoke over the city">
+<img src="docs/img/ride-day.png" width="32%" alt="By day: a zombie dragged along the side of the bus, blood on the road">
+</p>
 
 The ride screen stays up for at least 60 seconds, however fast the map loads. A pixel bus drives a Kentucky road, its wheels turning and its body leaning into lane changes. The driver looks ahead and swerves round zombies in the road, or runs them down: a zombie is either hit or passed with a clear gap, never through the bus. Some grab on and are dragged along the side until they fall off. Blood sprays differently on every hit, lands on the road and streaks down the bus, dripping off as it rides (rain washes it away faster). Now and then, about one ride in six, you pass someone by the road being pulled down by a pack of them. The status line counts down the miles to go, and a progress bar follows the map loading.
 
