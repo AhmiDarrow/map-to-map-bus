@@ -309,6 +309,10 @@ end
 local function tick()
 	local p = trip.player
 	trip.t = trip.t + 1
+	-- Killed mid-ride (an admin, another mod): the ride ends with them.
+	local dead = false
+	pcall(function() dead = p:isDead() end)
+	if dead then return stopTrip(p) end
 	if trip.phase == "wait" then
 		if trip.t % 30 == 1 then showWait() end
 		-- The server sends the bus off; if that never comes, give up a minute late (refunded).
@@ -348,6 +352,7 @@ local function tick()
 		end
 	elseif trip.phase == "teleport" then
 		moveTo(p, trip.stop.x + 0.5, trip.stop.y + 0.5, trip.stop.z)
+		trip.arrivedHere = true
 		trip.phase, trip.t, trip.arriveUntil = "arrive", 0, (nowMs() or 0) + (tonumber(M.option("LandingWaitSeconds", 15)) or 15) * 1000
 	elseif trip.phase == "arrive" then
 		local sq = landing(trip.stop.x, trip.stop.y, trip.stop.z)
@@ -390,6 +395,12 @@ local function tick()
 			-- The booth may have gone up since we landed: stand at its kerb.
 			local sq = stop.booth and landing(stop.x, stop.y, stop.z)
 			if sq then moveTo(p, sq:getX() + 0.5, sq:getY() + 0.5, sq:getZ()) end
+			-- On a server the ticket office moves the rider; if it refused (no open ticket
+			-- after a restart, out of reach), they never left: that is no arrival.
+			if isClient() and (math.abs(p:getX() - stop.x) > 60 or math.abs(p:getY() - stop.y) > 60) then
+				print("[MapToMapBus] never reached " .. tostring(stop.id) .. ": the ride failed")
+				return finish(p, false, "IGUI_MapToMapBus_AddFailed")
+			end
 			rideCost(p, trip.hours)
 			if trip.java and M.option("AdvanceClock", true) ~= false then pcall(MapToMapBusJava.advanceClock, trip.hours) end
 			HaloTextHelper.addGoodText(p, getText("IGUI_MapToMapBus_Arrived", trip.stop.name))
@@ -522,6 +533,13 @@ local function onServerCommand(module, command, args)
 			print("[MapToMapBus] ticket " .. tostring(args.ticket) .. " for an unknown stop or line ("
 				.. tostring(args.to) .. ", " .. tostring(args.line) .. "): refunded")
 			sendClientCommand(player, M.MOD_ID, "refund", { ticket = args.ticket, playerNum = player:getPlayerNum() })
+		end
+	elseif command == "ended" then
+		-- The ticket office ended this ride (walked off the stop, kept safe too long):
+		-- stop here, without asking for a refund it has already settled.
+		if trip and trip.ticket == args.ticket and not trip.arrivedHere then
+			trip.refunded = true
+			finish(trip.player, false, type(args.reason) == "string" and args.reason or "")
 		end
 	elseif command == "moveSelf" then
 		-- The server has no Java side to move us: move ourselves, as in single player.

@@ -137,6 +137,7 @@ function M.placeStops()
 					if s.x0 then s.x0, s.y0 = nx, ny end
 				end
 				M.stopsMoved = true
+				M.stopGen = (M.stopGen or 0) + 1
 			end
 			local b = s.boothAt
 			if b and b.x and b.y then

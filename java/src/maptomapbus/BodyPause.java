@@ -31,7 +31,7 @@ public final class BodyPause {
     public static boolean skip(Object bodyDamage) {
         if (paused.isEmpty()) return false;
         try {
-            return paused.contains(bodyDamage.getClass().getMethod("getParentChar").invoke(bodyDamage));
+            return paused.contains(Game.method(bodyDamage.getClass(), "getParentChar", new Class<?>[0]).invoke(bodyDamage));
         } catch (Throwable t) {
             return false;
         }

@@ -89,6 +89,7 @@ public final class Relocate {
         planKey = null;
         orderFor = null;
         shifts = Collections.emptyMap();
+        boxWorlds = null;
     }
 
     /** IsoMetaGrid.CreateStep1: the world is loading; in single player, read and keep the save's record. */
@@ -111,7 +112,7 @@ public final class Relocate {
         }
         if (order.isEmpty()) return;
         boolean persist = worldLoad && !Game.isMultiplayer() && hasSave();
-        String key = String.join(";", order);
+        String key = orderKey;
         if (!persist && key.equals(planKey)) return;
 
         Map<String, int[]> fixed = persist ? readRecord(order)
@@ -163,6 +164,8 @@ public final class Relocate {
 
     private static String orderFor;
     private static List<String> orderCache = Collections.emptyList();
+    /** orderCache joined: thousands of folder names with many maps enabled, so built once per order. */
+    private static String orderKey = "";
 
     /** mapOrder(), worked out again only when the map list changes or a world loads (enabled mods may differ). */
     private static List<String> cachedOrder(boolean worldLoad) throws Exception {
@@ -170,6 +173,7 @@ public final class Relocate {
         if (worldLoad || gm == null || !gm.equals(orderFor)) {
             orderCache = mapOrder();
             orderFor = gm;
+            orderKey = String.join(";", orderCache);
         }
         return orderCache;
     }
@@ -885,6 +889,7 @@ public final class Relocate {
                 if (!out.containsKey(l)) continue;
                 Set<String> a = out.get(d), b = out.get(l);
                 if (a == b) continue;
+                if (a.size() < b.size()) { Set<String> s = a; a = b; b = s; }   // the smaller joins the larger
                 a.addAll(b);
                 for (String x : b) out.put(x, a);
             }
@@ -897,17 +902,28 @@ public final class Relocate {
      * (x, y): "minX,minY,maxX,maxY". "" when only one world is loaded (the
      * world map is the game's own then) or no map has that spot.
      */
+    /** The loaded worlds, for worldBox (asked every couple of seconds by the mini map): redone when maps load. */
+    private static Map<String, Set<String>> boxWorlds;
+    private static boolean boxSingle;
+    private static int boxFor = -1;
+
     static String worldBox(double x, double y) {
         try {
             List<Object> mfs = Game.mapFiles();
-            List<String> dirs = new ArrayList<>();
-            for (Object mf : mfs) dirs.add(Game.mapDirectoryName(mf));
-            Map<String, Set<String>> worlds = worldsOf(dirs);
-            Set<Set<String>> withCells = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (Object mf : mfs) {
-                if (Game.intField(mf, "minX") <= Game.intField(mf, "maxX")) withCells.add(worlds.get(Game.mapDirectoryName(mf)));
+            if (boxWorlds == null || boxFor != mfs.size()) {
+                List<String> dirs = new ArrayList<>();
+                for (Object mf : mfs) dirs.add(Game.mapDirectoryName(mf));
+                Map<String, Set<String>> w = worldsOf(dirs);
+                Set<Set<String>> withCells = Collections.newSetFromMap(new IdentityHashMap<>());
+                for (Object mf : mfs) {
+                    if (Game.intField(mf, "minX") <= Game.intField(mf, "maxX")) withCells.add(w.get(Game.mapDirectoryName(mf)));
+                }
+                boxWorlds = w;
+                boxSingle = withCells.size() < 2;
+                boxFor = mfs.size();
             }
-            if (withCells.size() < 2) return "";
+            Map<String, Set<String>> worlds = boxWorlds;
+            if (boxSingle) return "";
             String owner = Api.cellMap(x, y);
             if (owner == null || owner.isEmpty() || !worlds.containsKey(owner)) return "";
             Set<String> world = worlds.get(owner);

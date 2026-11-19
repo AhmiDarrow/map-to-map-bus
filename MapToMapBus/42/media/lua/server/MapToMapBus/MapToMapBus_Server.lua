@@ -94,6 +94,26 @@ local function riderKey(player)
 	return tostring(ok and name or "") .. ":" .. tostring(id or 0)
 end
 
+local function usernameOf(player)
+	local ok, name = pcall(function() return player:getUsername() end)
+	return ok and name and tostring(name) or nil
+end
+
+-- A ticket that never arrived is refunded. One the rider was kept safe on for
+-- more than half a minute only once every ten minutes: getting off is for a
+-- change of mind, not a way to stay safe for free.
+local SAFE_GRACE_MS, SAFE_REFUND_EVERY_MS = 30 * 1000, 10 * 60 * 1000
+local safeRefunds = {}
+local function refundOwed(player, t, now)
+	if t.arrived then return false end
+	if not t.safeSince or now - t.safeSince < SAFE_GRACE_MS then return true end
+	local u = usernameOf(player) or riderKey(player)
+	local last = safeRefunds[u]
+	if last and now - last < SAFE_REFUND_EVERY_MS then return false end
+	safeRefunds[u] = now
+	return true
+end
+
 local function openTicket(player)
 	local t = tickets[riderKey(player)]
 	if t and nowMs() - t.at < ticketMs() then return t end
@@ -145,6 +165,14 @@ end
 -- shortest time, holding at the stop, and a minute's slack.
 local function arrivalHoldMs()
 	return ((tonumber(M.option("MinRideSeconds", 60)) or 60) + (tonumber(M.option("StopHoldSeconds", 30)) or 30) + 60) * 1000
+end
+
+-- Safe before arriving: the shared bus's wait while it stands (t.at is the purchase),
+-- then a minute from the bus leaving (t.at is reset then) for the teleport.
+local function preArrivalMs(t)
+	local ms = 60 * 1000
+	if t.departure and not t.departed then ms = ms + math.max(0, tonumber(M.option("BoardingWaitSeconds", 120)) or 120) * 1000 end
+	return ms
 end
 
 local function graceMs()
@@ -268,8 +296,8 @@ local function closeTicket(player, key, t, refund, why)
 		print("[MapToMapBus] ticket office: ticket " .. t.id .. " refunded to " .. who(player) .. " ("
 			.. t.count .. " x " .. t.item .. ")" .. (why and (", " .. why) or ""))
 	else
-		print("[MapToMapBus] ticket office: ticket " .. t.id .. " closed, " .. who(player) .. " got there"
-			.. (refund and " (no refund once a rider has arrived)" or "") .. (why and (", " .. why) or ""))
+		print("[MapToMapBus] ticket office: ticket " .. t.id .. " closed for " .. who(player)
+			.. (t.arrived and ", who got there" or ", no refund") .. (why and (", " .. why) or ""))
 	end
 end
 
@@ -315,7 +343,8 @@ local function onTicket(command, player, args)
 	local key = riderKey(player)
 	local t = tickets[key]
 	if not t or t.id ~= args.ticket then return end
-	closeTicket(player, key, t, command == "refund" and nowMs() - t.at < ticketMs())
+	local now = nowMs()
+	closeTicket(player, key, t, command == "refund" and now - t.at < ticketMs() and refundOwed(player, t, now))
 end
 
 local function clearRadius()
@@ -349,34 +378,34 @@ Events.OnTick.Add(function()
 		local ok, x, y = pcall(function() return state.player:getX(), state.player:getY() end)
 		local stop = t and M.stops[t.to]
 		local why
+		-- A rider is safe only while riding: aboard at the stop (the shared bus's
+		-- wait, then a minute for the teleport), then behind the screen on arrival.
+		local why, refund, tell
 		if not t or now - t.at >= ticketMs() then
 			why = "ticket closed"
 		elseif not t.arrived and ok and t.fromX and not near(x, y, t.fromX, t.fromY, (tonumber(M.option("StopRadius", 12)) or 12) + 4) then
-			why = "left the stop before the bus"
-		elseif not t.arrived and now - t.at > boardingWait() * 1000 + arrivalHoldMs() then
-			why = "safe too long without arriving"
+			why, tell = "left the stop before the bus", "IGUI_MapToMapBus_LeftStop"
+			refund = refundOwed(state.player, t, now)
+		elseif not t.arrived and now - t.at > preArrivalMs(t) then
+			why, tell = "safe too long without arriving", "IGUI_MapToMapBus_Forfeit"
 		elseif t.arrived and t.arrivedAt and now - t.arrivedAt > arrivalHoldMs() + graceMs() then
 			why = "arrived long ago"
 		end
-		if why and t and not t.arrived and why ~= "ticket closed" then
-			-- Kept safe while not riding: the ticket is forfeit (no refund, no departure).
-			print("[MapToMapBus] ticket office: " .. who(state.player) .. "'s ticket " .. t.id .. " forfeit: " .. why)
-			pcall(closeTicket, state.player, key, t, false, why)
-			release(state)
-			protected[key] = nil
-			pcall(setSafe, state.player, false, state)
-		elseif why then
-			if t and why ~= "ticket closed" then
-				print("[MapToMapBus] ticket office: " .. who(state.player) .. " unprotected: " .. why)
-			end
+		if why and t and why ~= "ticket closed" then
+			print("[MapToMapBus] ticket office: " .. who(state.player) .. "'s ticket " .. t.id .. " ended: " .. why)
+			pcall(closeTicket, state.player, key, t, refund, why)
+			if tell then pcall(reply, state.player, "ended", { ticket = t.id, reason = tell, playerNum = t.playerNum }) end
+		end
+		if why then
 			release(state)
 			protected[key] = nil
 			pcall(setSafe, state.player, false, state)
 		elseif t.arrived and ok then
-			-- Clearing and calming only round the stop they came to, not wherever they walk.
+			-- Clearing round the landing spot only; calming round the stop they came to.
 			local atStop = not stop or near(x, y, stop.x, stop.y, MOVE_REACH)
+			local clearing = t.clearUntil and now < t.clearUntil and t.landX and near(x, y, t.landX, t.landY, 4)
 			if atStop then
-				table.insert(riders, { state = state, x = x, y = y, clearing = t.clearUntil and now < t.clearUntil })
+				table.insert(riders, { state = state, x = x, y = y, clearing = clearing })
 			end
 		end
 	end
@@ -416,11 +445,6 @@ end)
 
 -- Every minute: lapsed tickets are settled (refunded if the rider never
 -- arrived), and a rider who dropped mid-ride is made normal again when seen.
-local function username(player)
-	local ok, name = pcall(function() return player:getUsername() end)
-	return ok and name and tostring(name) or nil
-end
-
 Events.EveryOneMinute.Add(function()
 	local now = nowMs()
 	local players, here = nil, nil
@@ -435,7 +459,7 @@ Events.EveryOneMinute.Add(function()
 				closeTicket(t.player, key, t, false, "lapsed")
 			elseif here and not here[t.player] then
 				-- Gone before arriving: the fare waits for them (paid when next seen).
-				local name = username(t.player)
+				local name = usernameOf(t.player)
 				if name then
 					local held = ModData.getOrCreate("MapToMapBusRefunds")
 					held[name] = held[name] or {}
@@ -452,7 +476,7 @@ Events.EveryOneMinute.Add(function()
 	if held then
 		for i = 0, players:size() - 1 do
 			local p = players:get(i)
-			local name = username(p)
+			local name = usernameOf(p)
 			local list = name and held[name]
 			if list then
 				held[name] = nil
@@ -497,7 +521,11 @@ local function onRiderCommand(command, player, args)
 	local t = openTicket(player)
 	if command == "protect" then
 		if args.on then
-			if t then protectRider(player, true) end
+			local now = nowMs()
+			if t and not (t.arrivedAt and now - t.arrivedAt > arrivalHoldMs() + graceMs()) then
+				t.safeSince = t.safeSince or now
+				protectRider(player, true)
+			end
 		elseif protected[key] then
 			protectRider(player, false)
 		end
@@ -524,6 +552,7 @@ local function onRiderCommand(command, player, args)
 		end
 		local z = stop.z or 0   -- always the stop's own level
 		t.moves, t.arrived = t.moves + 1, true
+		t.landX, t.landY = x, y   -- clearing is round where the server put them
 		if t.moves == 1 then
 			t.arrivedAt = nowMs()
 			t.clearUntil = t.arrivedAt + arrivalHoldMs()   -- until they step off (see "landed"), at most this

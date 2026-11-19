@@ -280,16 +280,21 @@ public final class Api {
 
     /** overlap() answers by folder, map list and shift: it lists the folder and asks every loaded map per cell. */
     private static final java.util.Map<String, String> overlapCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile String overlapFor;
 
     /** First loaded map folder that shares a cell with dir's lot files, or null. */
     static String overlap(String dir) throws Exception {
+        String gm = Game.gameMap();
+        if (!gm.equals(overlapFor)) {   // maps were added: every answer may change
+            overlapCache.clear();
+            overlapFor = gm;
+        }
         int[] s = Relocate.shiftOf(dir);
-        String key = dir + "|" + Game.gameMap() + "|" + s[0] + "," + s[1];
+        String key = dir + "|" + s[0] + "," + s[1];
         String hit = overlapCache.get(key);
         if (hit != null) return hit.isEmpty() ? null : hit;
         String r = findOverlap(dir);
-        if (overlapCache.size() > 256) overlapCache.clear();
-        overlapCache.put(key, r == null ? "" : r);
+        overlapCache.put(key, r == null ? "" : r);   // bounded by the enabled folders
         return r;
     }
 

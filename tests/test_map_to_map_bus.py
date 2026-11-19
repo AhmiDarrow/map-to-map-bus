@@ -554,12 +554,33 @@ def test_safe_only_while_riding():
         getOnlinePlayers = function() return List({ A }) end
         ticks(10)""")
     check(e("SAFE[#SAFE]") is False, "a rider who walks off the stop before the bus is no longer safe")
-    lua.execute("cmd(A, 'refund', { ticket = SENT[#SENT].args.ticket }); NOW = NOW + 3600 * 1000; fire('EveryOneMinute')")
-    check(e("50 - A.money()") == e("PAID"), "and the ticket is forfeit: no refund")
+    check(str(e("SENT[#SENT].command")) == "ended", "and their client is told the ride is over")
+    check(e("A.money()") == 50, "walking off at once is a change of mind: refunded")
+    # Getting off over and over to stay safe for free: refunded once in ten minutes.
+    lua.execute("""A.getX = function() return 10624 end
+        function cycle()
+            cmd(A, 'ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' }); cmd(A, 'protect', { on = true })
+            local tk = SENT[#SENT].args.ticket
+            NOW = NOW + 40 * 1000
+            cmd(A, 'refund', { ticket = tk })
+            NOW = NOW + 1000
+        end
+        cycle(); M1 = A.money(); cycle(); M2 = A.money()""")
+    check(e("M1") == 50, "a refund after being kept safe a while: the first one is paid")
+    check(e("M2") == 50 - e("PAID"), "the next one within ten minutes keeps the fare")
     lua.execute("""B = rider(50, 'sitter')
         cmd(B, 'ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' }); cmd(B, 'protect', { on = true })
         NOW = NOW + 20 * 60 * 1000; ticks(10)""")
     check(e("SAFE[#SAFE]") is False, "staying safe at the stop without ever arriving ends")
+    # Arrived and never said so: the ticket ends after the hold, and protection can't be asked for again.
+    lua.execute("""C = rider(50, 'lingerer'); lou = MapToMapBus.stops.ky_louisville
+        getOnlinePlayers = function() return List({ C }) end
+        cmd(C, 'ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' }); cmd(C, 'protect', { on = true })
+        NOW = NOW + 2000; cmd(C, 'move', { x = lou.x, y = lou.y })
+        C.getX = function() return lou.x end; C.getY = function() return lou.y end
+        getCell = function() return { getZombieList = function() return List({}) end } end
+        NOW = NOW + 10 * 60 * 1000; ticks(10); NOW = NOW + 1000; cmd(C, 'protect', { on = true })""")
+    check(e("SAFE[#SAFE]") is False, "after arriving and the hold, protection ends and can't be turned back on")
 
 
 def test_shared_departure_on_a_server():

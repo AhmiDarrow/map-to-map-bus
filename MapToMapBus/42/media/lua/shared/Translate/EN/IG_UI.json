@@ -68,5 +68,7 @@
     "IGUI_VehicleNameM2M_Bus": "Bus",
     "IGUI_MapToMapBus_Waiting": "Waiting for passengers: the bus leaves in %1. Press %2 to get off.",
     "IGUI_MapToMapBus_GotOff": "You got off the bus. Fare refunded.",
+    "IGUI_MapToMapBus_LeftStop": "You left the bus stop before the bus left.",
+    "IGUI_MapToMapBus_Forfeit": "The bus went without you. Fare kept.",
     "IGUI_MapToMapBus_Leaves": "%1 leaves in %2 (%3 aboard)"
 }

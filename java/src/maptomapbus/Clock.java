@@ -13,7 +13,7 @@ final class Clock {
     private Clock() {}
 
     static void advance(double hours) throws Exception {
-        if (hours <= 0 || Game.isMultiplayer()) {
+        if (!(hours > 0) || hours > 24 * 60 || Game.isMultiplayer()) {   // also NaN
             return;
         }
         Object gt = Game.callStatic("zombie.GameTime", "getInstance", new Class<?>[0]);

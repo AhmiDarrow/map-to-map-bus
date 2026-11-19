@@ -38,7 +38,7 @@ public final class LiveMount {
     private LiveMount() {}
 
     /** Held by the chunk streamer for each chunk it loads, and by the commit. */
-    public static final ReentrantLock CHUNK_LOCK = new ReentrantLock();
+    public static final ReentrantLock CHUNK_LOCK = new ReentrantLock(true);   // fair: the commit's tryLock isn't starved by streaming
 
     static volatile String state = "idle";   // idle, parsing, parsed, error:<why>, done
     /** Bumped by reset(): parse workers of an older mount stop and drop their work. */

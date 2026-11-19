@@ -70,7 +70,7 @@ local function isGreenery(obj)
 	local v = greeneryName[n]
 	if v == nil then
 		v = (n:find("^e_newgrass") or n:find("^vegetation_") or n:find("^blends_grass") or n:find("^d_plants")
-			or n:find("^f_bushes") or n:find("^e_newbush")) and true or false
+			or n:find("^f_bushes") or n:find("^e_newbush")) and not n:find("^vegetation_farming") and true or false
 		greeneryName[n] = v
 	end
 	return v
@@ -99,7 +99,9 @@ end
 
 -- Open, dry, outdoor ground with nothing standing on it. `bay` squares may
 -- hold a car or someone walking past (the bus waits for them to clear).
-local function openGround(sq, z, bay)
+-- A booth tile counts as open only if it is this stop's own (stopId), so one
+-- stop's booth never goes up on another's.
+local function openGround(sq, z, bay, stopId)
 	if not sq or sq:getZ() ~= z or not sq:isOutside() then return false end
 	local floor = sq:getFloor()
 	if not floor or floor:hasProperty(IsoFlagType.water) then return false end
@@ -107,7 +109,10 @@ local function openGround(sq, z, bay)
 	local objs = sq:getObjects()
 	for i = 0, objs:size() - 1 do
 		local o = objs:get(i)
-		if o ~= floor and not isGreenery(o) and not isGroundDecor(o) and not isOurs(o) then return false end
+		if o ~= floor and not isGreenery(o) and not isGroundDecor(o)
+				and not (stopId and isOurs(o) and o:getModData().MapToMapBus == stopId) then
+			return false
+		end
 	end
 	return true
 end
@@ -157,7 +162,7 @@ local function findSite(stop, SEARCH)
 		ground[y] = row
 		for x = x0 - SEARCH - 4, x0 + SEARCH + 4 do
 			local sq = cell:getGridSquare(x, y, z)
-			row[x] = openGround(sq, z) and (isStreet(sq) and (isCurb(sq) and 3 or 2) or 1) or false
+			row[x] = openGround(sq, z, false, stop.id) and (isStreet(sq) and (isCurb(sq) and 3 or 2) or 1) or false
 		end
 	end
 	local best, bestScore
@@ -192,8 +197,8 @@ local function fixedSite(stop)
 		for dx = s[1], s[3] do
 			local sq = cell:getGridSquare(b.x + dx, b.y + dy, z)
 			local bay = bayHas(L, dx, dy)
-			if not openGround(sq, z, bay) then
-				if sq and not bay and sq:getMovingObjects():size() > 0 and openGround(sq, z, true) then return nil, "wait" end
+			if not openGround(sq, z, bay, stop.id) then
+				if sq and not bay and sq:getMovingObjects():size() > 0 and openGround(sq, z, true, stop.id) then return nil, "wait" end
 				print("[MapToMapBus] the registered booth spot for " .. stop.id .. " is blocked at "
 					.. (b.x + dx) .. "," .. (b.y + dy) .. "; looking nearby instead")
 				return nil
@@ -210,6 +215,13 @@ local function fixedSite(stop)
 			if v then
 				local used = true
 				pcall(function() used = v:isPreviouslyEntered() or v:isPreviouslyMoved() end)
+				-- Things left in it (a trunk used as storage): it is someone's too.
+				pcall(function()
+					for i = 0, v:getPartCount() - 1 do
+						local c = v:getPartByIndex(i):getItemContainer()
+						if c and not c:isEmpty() then used = true end
+					end
+				end)
 				local empty = not v:getDriver()
 				for i = 0, v:getMaxPassengers() - 1 do if v:getCharacter(i) then empty = false end end
 				if used or not empty then return nil, "wait" end
@@ -456,7 +468,8 @@ local function bayFree(cell, bx, by, z, bay, clearBay)
 	local doomed = {}
 	for _, p in ipairs(bay.parts) do
 		local sq = cell:getGridSquare(bx + p[1], by + p[2], z)
-		if not sq or sq:getVehicleContainer() then return false end
+		-- (openGround with bay: a car or someone in it is checked below)
+		if not sq or sq:getVehicleContainer() or not openGround(sq, z, true) then return false end
 		local movers = sq:getMovingObjects()
 		for i = 0, movers:size() - 1 do
 			local o = movers:get(i)
@@ -631,8 +644,12 @@ M.indexStopChunks = indexStops
 -- bus parks, as soon as the ground round it is in).
 -- (Only noted here; the booth work itself runs on the next ticks, once the
 -- game is running and the ground round it is in.)
+local chunkGen = -1
 local function onSquareLoad(sq)
-	if chunkCount ~= #M.stopOrder then indexStops() end
+	if chunkCount ~= #M.stopOrder or chunkGen ~= (M.stopGen or 0) then
+		indexStops()
+		chunkGen = M.stopGen or 0
+	end
 	local ids = chunkStops[chunkKey(sq:getX(), sq:getY())]
 	if not ids then return end
 	for _, id in ipairs(ids) do

@@ -28,6 +28,7 @@ M.LAYOUT = {
 -- new search starts from where the map maker put the stop, not from the booth.
 function M.applyBooth(stop, b)
 	if not stop then return end
+	M.stopGen = (M.stopGen or 0) + 1   -- stops moved: indexes by position are rebuilt
 	stop.x0, stop.y0 = stop.x0 or stop.x, stop.y0 or stop.y
 	if b then
 		local k = M.LAYOUT[b.f].kerb
@@ -162,4 +163,36 @@ function M.busInBay(stop)
 			if v and M.vehicleStop(v) == stop then return v end
 		end
 	end
+end
+
+-- Booth tiles can't be sledgehammered. The client's destroy cursor passes them
+-- over (MapToMapBus_Client); the action itself completes on the server, so it
+-- refuses them there too, whatever a client sends.
+local function isBoothTile(obj)
+	local sprite = obj and obj.getSprite and obj:getSprite()
+	local name = sprite and sprite:getName()
+	return name ~= nil and name:sub(1, #M.TILE_PREFIX) == M.TILE_PREFIX
+end
+
+local function guardDestroy()
+	if not ISDestroyStuffAction or ISDestroyStuffAction.mapToMapBusGuard then return end
+	ISDestroyStuffAction.mapToMapBusGuard = true
+	local complete, isValid = ISDestroyStuffAction.complete, ISDestroyStuffAction.isValid
+	if complete then
+		ISDestroyStuffAction.complete = function(self, ...)
+			if isBoothTile(self.item) then return false end
+			return complete(self, ...)
+		end
+	end
+	if isValid then
+		ISDestroyStuffAction.isValid = function(self, ...)
+			if isBoothTile(self.item) then return false end
+			return isValid(self, ...)
+		end
+	end
+end
+if Events then
+	if Events.OnGameBoot then Events.OnGameBoot.Add(guardDestroy) end
+	if Events.OnServerStarted then Events.OnServerStarted.Add(guardDestroy) end
+	if Events.OnGameStart then Events.OnGameStart.Add(guardDestroy) end
 end

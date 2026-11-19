@@ -71,6 +71,7 @@ public final class VisitedFix {
             try (FileOutputStream fo = new FileOutputStream(tmp)) {
                 fo.write(header.array());
                 fo.write(out);
+                fo.getFD().sync();   // on disk before it replaces the old file
             }
             File backup = new File(file.getPath() + ".before-resize");
             if (!backup.exists()) java.nio.file.Files.copy(file.toPath(), backup.toPath());
