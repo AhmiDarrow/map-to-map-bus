@@ -16,7 +16,7 @@
     "IGUI_MapToMapBus_RS_Pulling": "Pulling into %1",
     "IGUI_MapToMapBus_RS_Back": "The bus turned back",
     "IGUI_MapToMapBus_RS_LeftH": "%1 h %2 min to go",
-    "IGUI_MapToMapBus_RS_LeftM": "%1 min to go",
+    "IGUI_MapToMapBus_RS_LeftM": "%1 miles to go",
     "IGUI_MapToMapBus_FareRate": "%1, plus %2 a mile",
     "IGUI_MapToMapBus_RideFare": "%1 to %2 (%3)",
     "IGUI_MapToMapBus_Free": "free",
@@ -42,7 +42,7 @@
     "IGUI_MapToMapBus_Route_local": "Local: towns on this map",
     "IGUI_MapToMapBus_Route_link": "Link: to other maps' link towns",
     "IGUI_MapToMapBus_Route_any": "Between maps",
-    "IGUI_MapToMapBus_Trip": "%1 miles, about %2 h on the road",
+    "IGUI_MapToMapBus_Trip": "%1 miles",
     "IGUI_MapToMapBus_TripHours": "About %1 h on the road",
     "IGUI_MapToMapBus_ArrivesAt": "Gets in about %1",
     "IGUI_MapToMapBus_NextDay": " the next day",
@@ -65,5 +65,8 @@
     "IGUI_MapToMapBus_AlreadyRiding": "You already have a ticket",
     "IGUI_MapToMapBus_TT_Daily": "every day",
     "IGUI_MapToMapBus_TT_EveryDays": "every %1 days",
-    "IGUI_VehicleNameM2M_Bus": "Bus"
+    "IGUI_VehicleNameM2M_Bus": "Bus",
+    "IGUI_MapToMapBus_Waiting": "Waiting for passengers: the bus leaves in %1. Press %2 to get off.",
+    "IGUI_MapToMapBus_GotOff": "You got off the bus. Fare refunded.",
+    "IGUI_MapToMapBus_Leaves": "%1 leaves in %2 (%3 aboard)"
 }

@@ -113,6 +113,8 @@ def world():
     lua.execute(WORLD)
     h.load_all(lua, req)
     req("MapToMapBus/MapToMapBus_Sites")
+    # The horn is two short taps on a world emitter (MapToMapBus.honk); count honks.
+    lua.execute("MapToMapBus.honk = function() HORNS = (HORNS or 0) + 1 end")
     return lua, req
 
 
@@ -201,6 +203,67 @@ def test_booth_goes_up_as_its_ground_loads():
     h.check(e("MapToMapBus.stops.tv_depot.booth") is not None,
             "the stop's ground loading puts its booth up within a few ticks, with no game minute passing")
     h.check(e("#VEHICLES") == 0, "and no bus outside its window")
+
+
+def test_booth_goes_up_with_nobody_near():
+    """Fresh world: a stop's ground loads before any player is seen near it (server start, a rider on the way)."""
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("""setClock(9, 1, 10)
+        PLAYER = { getX = function() return 1 end, getY = function() return 1 end, getZ = function() return 0 end }
+        local s = MapToMapBus.stops.tv_depot
+        fire('LoadGridsquare', getCell():getGridSquare(s.x, s.y, 0))
+        for i = 1, 10 do fire('OnTick') end""")
+    h.check(e("MapToMapBus.stops.tv_depot.booth") is not None,
+            "its booth goes up as soon as its ground is in, before anyone is near")
+    h.check(e("#VEHICLES") == 1, "and a due bus parks, so both are there when the player loads in")
+    lua.execute("""setClock(9, 2, 10); fire('EveryOneMinute')""")
+    h.check(e("#VEHICLES") == 1, "the minute update leaves it be (nobody near: nothing to tend)")
+
+
+def test_timings_are_sandbox_options():
+    lua, _ = world()
+    e = lua.eval
+    h.check(e("MapToMapBus.rideHurryMs()") == 180000, "a ride's destination is worked on for 3 minutes by default")
+    lua.execute("SandboxVars.MapToMapBus.StopReadySeconds = 45")
+    h.check(e("MapToMapBus.rideHurryMs()") == 45000, "and for as long as the sandbox says")
+    lua.execute("""SandboxVars.MapToMapBus.StopTendTiles = 20; setClock(9, 1, 10)
+        PLAYER = { getX = function() return 51740 + 30 end, getY = function() return 47543 end, getZ = function() return 0 end }
+        fire('EveryOneMinute')""")
+    h.check(e("MapToMapBus.stops.tv_depot.booth") is None, "a player 30 tiles off, stops tended within 20: the timetable leaves it")
+
+
+def test_bus_honks_as_the_rider_steps_off():
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("""setClock(9, 1, 10); fire('EveryOneMinute'); HORNS = 0
+        MapToMapBus.arrivalHorn('tv_depot')""")
+    h.check(e("HORNS") == 1, "the bus honks that it's in as the rider's screen lifts (beep beep, heard by the dead)")
+    lua.execute("HORNS = 0; MapToMapBus.arrivalHorn('no_such_stop')")
+    h.check(e("HORNS") == 0, "an unknown stop: no horn")
+
+
+def test_destination_waits_for_slow_ground():
+    """A ride's destination: its ground streams in slowly; the booth still goes up before the rider lands."""
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("""setClock(9, 1, 10)
+        NOW = 1000000; getTimestampMs = function() return NOW end
+        PLAYER = { getX = function() return 1 end, getY = function() return 1 end, getZ = function() return 0 end }
+        -- Nothing of the stop's ground is in yet.
+        local realCell = CELL
+        GROUNDIN = false
+        CELL = { getGridSquare = function(c, x, y, z)
+                    if not GROUNDIN and math.abs(x - 51740) < 40 and math.abs(y - 47543) < 40 then return nil end
+                    return realCell.getGridSquare(c, x, y, z) end,
+                 getVehicles = realCell.getVehicles }
+        MapToMapBus.hurryStop('tv_depot', true, MapToMapBus.rideHurryMs())
+        for i = 1, 10 do NOW = NOW + 10000; fire('OnTick') end""")
+    h.check(e("MapToMapBus.stops.tv_depot.booth") is None, "while its ground hasn't loaded there's nothing to build on")
+    lua.execute("""GROUNDIN = true; NOW = NOW + 20000
+        for i = 1, 10 do fire('OnTick') end""")
+    h.check(e("MapToMapBus.stops.tv_depot.booth") is not None,
+            "its ground in after 2 minutes of the ride: the booth goes up then (no 20 s give-up), before the rider lands")
 
 
 def test_arrival_clears_zombies_from_the_bay():

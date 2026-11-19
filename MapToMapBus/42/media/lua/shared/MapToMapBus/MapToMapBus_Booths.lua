@@ -53,7 +53,10 @@ local ensure = M.ensureAutoStops
 function M.ensureAutoStops()
 	local before = #M.stopOrder
 	ensure()
-	if #M.stopOrder ~= before then M.applyBooths() end
+	if #M.stopOrder ~= before or M.stopsMoved then
+		M.stopsMoved = false
+		M.applyBooths()
+	end
 end
 
 Events.OnInitGlobalModData.Add(function()

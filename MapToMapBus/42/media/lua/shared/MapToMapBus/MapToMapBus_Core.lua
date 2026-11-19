@@ -168,9 +168,21 @@ end
 function M.hour() return getGameTime():getTimeOfDay() end
 
 -- Does this line call on this day?
+-- Days between a line's calls. Lines between maps (the express, the links,
+-- and lines other mods add without a kind) run every LinkIntervalDays (daily
+-- by default), so there's always a way back to another map; lines within a
+-- map every IntervalDays (weekly by default).
+function M.interval(lineId)
+	local line = M.lines[lineId]
+	local kind = line and line.kind or "any"
+	if kind ~= "local" then
+		return math.max(1, tonumber(sv("LinkIntervalDays", 1)) or 1)
+	end
+	return (M.schedule())
+end
 function M.servesDay(lineId, day)
 	if not M.lineEnabled(lineId) then return false end
-	local interval = M.schedule()
+	local interval = M.interval(lineId)
 	local first = firstDay(lineId)
 	if day < first then return false end
 	return (day - first) % interval == 0
@@ -189,7 +201,8 @@ end
 -- Next day (>= today) this line calls, or nil when it is off.
 function M.nextServiceDay(lineId)
 	if not M.lineEnabled(lineId) then return nil end
-	local interval, arrive, wait = M.schedule()
+	local _, arrive, wait = M.schedule()
+	local interval = M.interval(lineId)
 	local today = M.dayIndex()
 	local start = today
 	if M.servesDay(lineId, today) and M.hour() >= arrive + wait then start = today + 1 end
@@ -210,9 +223,61 @@ function M.loadedMaps()
 	return set
 end
 
-function M.stopLoaded(stop, maps)
+-- The loaded folder whose ground a map folder stands on: itself when it has
+-- its own ground, else the first of its map.info lots= that is loaded. Real
+-- USA's towns are such folders ("RUSA Spawn 13 ...": spawn points only, on
+-- "Real USA Country"'s ground). nil if none of it is in this world.
+function M.groundDir(dir, maps)
 	maps = maps or M.loadedMaps()
-	return maps[stop.map] == true
+	if maps[dir] then return dir end
+	local ok, info = pcall(getMapInfo, dir)
+	local lots = ok and type(info) == "table" and info.lots
+	if type(lots) == "table" then
+		for _, l in ipairs(lots) do
+			if maps[l] then return l end
+		end
+	elseif lots and lots.size then   -- a Java list
+		for i = 0, lots:size() - 1 do
+			if maps[lots:get(i)] then return lots:get(i) end
+		end
+	end
+	return nil
+end
+
+-- Map folders can overlap (Real USA spans the whole country, Kentucky and
+-- Springfield included). The game shows each cell as the first listed map that
+-- has it, so a stop whose own map is in the save may still stand on another
+-- map's ground. Such a stop is "shadowed": not served, and not offered.
+-- Asked of the Java side once per stop (cells don't change hands mid-game);
+-- without it, or when it can't tell, a listed map's stops are served as before.
+local groundOwner = {}
+function M.shadowedBy(stop)
+	local known = groundOwner[stop.id]
+	if known ~= nil then return known or nil end
+	local J = MapToMapBusJava
+	if not (J and J.cellMap) then return nil end
+	local ok, owner = pcall(J.cellMap, stop.x0 or stop.x, stop.y0 or stop.y)
+	if not ok or owner == nil or owner == "" then return nil end   -- can't tell (yet): ask again later
+	-- Its own ground is any folder of its world: a town folder listed in the save
+	-- itself (Real USA's "RUSA Spawn 13") still stands on the country folder's cells.
+	local own = owner == stop.map or owner == M.groundDir(stop.map)
+	if not own then
+		for _, d in ipairs(M.worldDirs(stop.map)) do
+			if d == owner then own = true; break end
+		end
+	end
+	if own then
+		groundOwner[stop.id] = false
+		return nil
+	end
+	groundOwner[stop.id] = owner
+	print("[MapToMapBus] stop " .. stop.id .. " (" .. stop.map .. ") isn't served: the game shows "
+		.. owner .. " there (listed before " .. stop.map .. " in the map list)")
+	return owner
+end
+
+function M.stopLoaded(stop, maps)
+	return M.groundDir(stop.map, maps) ~= nil and not M.shadowedBy(stop)
 end
 
 -- Worlds ----------------------------------------------------------------------
@@ -221,35 +286,84 @@ end
 -- map mod is usually another). A bus to a world that isn't in the save adds
 -- that whole group to the save's map list (Java side, single player only).
 
+-- Worlds are built from what the game itself says, never from map names:
+--   * the new-game screen's map groups (MapGroups: the installed, enabled maps;
+--     a dedicated server's lists only vanilla's here, so it is not enough);
+--   * this save's own map list (the server's Map= line), and the loaded folders;
+--   * each folder's map.info lots= (a folder that borrows another's ground, as
+--     vanilla's town folders and Real USA's towns do, is in that folder's world).
+-- Folders linked by any of these are one world.
 local worldCache
+
+local function lotsOf(dir)
+	local ok, info = pcall(getMapInfo, dir)
+	local lots = ok and type(info) == "table" and info.lots
+	local out = {}
+	if type(lots) == "table" then
+		for _, l in ipairs(lots) do table.insert(out, l) end
+	elseif lots and lots.size then
+		for i = 0, lots:size() - 1 do table.insert(out, lots:get(i)) end
+	end
+	return out
+end
+
+local function saveMapList()
+	local out = {}
+	local ok, list = pcall(function() return getWorld():getMap() end)
+	if ok and type(list) == "string" then
+		for d in string.gmatch(list, "[^;]+") do
+			d = d:match("^%s*(.-)%s*$")
+			if d ~= "" then table.insert(out, d) end
+		end
+	end
+	return out
+end
+
 function M.worlds()
 	if worldCache then return worldCache end
-	local list, byDir = {}, {}
-	local ok = MapGroups and pcall(function()
+	local order, parent = {}, {}
+	local function add(d)
+		if d and d ~= "" and not parent[d] then parent[d] = d; table.insert(order, d) end
+	end
+	local function root(d)
+		while parent[d] ~= d do parent[d] = parent[parent[d]]; d = parent[d] end
+		return d
+	end
+	local function link(a, b)
+		add(a); add(b)
+		local ra, rb = root(a), root(b)
+		if ra ~= rb then parent[rb] = ra end
+	end
+	pcall(function()
 		local groups = MapGroups.new()
 		groups:createGroups()
 		for i = 0, groups:getNumberOfGroups() - 1 do
 			local dirs = groups:getMapDirectoriesInGroup(i)
-			local w = { dirs = {} }
 			for j = 0, dirs:size() - 1 do
-				local d = dirs:get(j)
-				table.insert(w.dirs, d)
-				byDir[d] = w
+				add(dirs:get(j))
+				if j > 0 then link(dirs:get(0), dirs:get(j)) end
 			end
-			table.insert(list, w)
 		end
 	end)
-	if not ok or #list == 0 then
-		-- No map groups (a dedicated server, or tests): each loaded map on its own.
-		list, byDir = {}, {}
-		for d in pairs(M.loadedMaps()) do
-			local w = { dirs = { d } }
-			byDir[d] = w
-			table.insert(list, w)
-		end
+	local saved = saveMapList()
+	for _, d in ipairs(saved) do add(d) end
+	for d in pairs(M.loadedMaps()) do add(d) end
+	for i = 1, #order do   -- order grows as lots= brings in more folders
+		for _, l in ipairs(lotsOf(order[i])) do link(l, order[i]) end
 	end
-	local result = { list = list, byDir = byDir }
-	if #list > 0 then worldCache = result end   -- an empty answer is retried next time
+	local list, byDir, byRoot = {}, {}, {}
+	for _, d in ipairs(order) do
+		local r = root(d)
+		local w = byRoot[r]
+		if not w then w = { dirs = {} }; byRoot[r] = w; table.insert(list, w) end
+		table.insert(w.dirs, d)
+		byDir[d] = w
+	end
+	-- Complete once the save's map list could be read (no game world at all:
+	-- the tests, which give the folders directly).
+	local complete = #saved > 0 or type(getWorld) ~= "function"
+	local result = { list = list, byDir = byDir, complete = complete }
+	if #list > 0 and complete then worldCache = result end   -- else asked again next time
 	return result
 end
 
@@ -266,6 +380,8 @@ end
 -- "loaded", "addable" or nil.
 function M.reach(stop, maps)
 	if M.stopLoaded(stop, maps) then return "loaded" end
+	-- Its map is in the save, but another map's ground is there: out of reach.
+	if M.groundDir(stop.map, maps) then return nil end
 	if M.canAddMaps() and M.worlds().byDir[stop.map] then return "addable" end
 	return nil
 end
@@ -403,9 +519,13 @@ end
 
 local autoDone = false
 function M.ensureAutoStops()
+	-- Registered stops follow their map if it was moved off another (MapToMapBus_Relocate).
+	if M.placeStops then M.placeStops() end
 	if autoDone or sv("AutoStops", true) == false then return end
-	local worlds = M.worlds().list
-	if #worlds == 0 or (#worlds == 1 and #worlds[1].dirs == 0) then return end
+	local all = M.worlds()
+	local worlds = all.list
+	-- Only from the whole picture: stops are made once, so not from a partial one.
+	if not all.complete or #worlds == 0 or (#worlds == 1 and #worlds[1].dirs == 0) then return end
 	autoDone = true
 	local covered = {}
 	for _, id in ipairs(M.stopOrder) do covered[M.stops[id].map] = true end
@@ -413,7 +533,12 @@ function M.ensureAutoStops()
 		local has = false
 		for _, d in ipairs(w.dirs) do if covered[d] then has = true end end
 		if not has then
-			for _, dir in ipairs(w.dirs) do addAutoStops(dir) end
+			local n = 0
+			for _, dir in ipairs(w.dirs) do n = n + addAutoStops(dir) end
+			if n > 0 then
+				print("[MapToMapBus] automatic stops: " .. n .. " for " .. table.concat(w.dirs, ", "):sub(1, 120)
+					.. (#w.dirs > 3 and " ..." or ""))
+			end
 		end
 	end
 end
@@ -527,6 +652,44 @@ function M.tripHours(from, to)
 	local km = from and to and M.distanceKm(from, to)
 	if not km then return math.max(0, tonumber(sv("TravelHours", 6)) or 6) end
 	return km / M.busKmh() + math.max(0, tonumber(sv("StopHours", 0.5)) or 0.5)
+end
+
+-- The parked bus's horn at a square: "beep beep", two short taps. The game's
+-- van horn sound loops like a held horn (played as a one-off world sound it
+-- never stops), so each tap is played on a world emitter and stopped.
+M.HONK = { { 0, 220 }, { 380, 600 } }   -- each tap: start, stop (ms)
+local steps = {}
+
+local function nowMs()
+	local ok, ms = pcall(getTimestampMs)
+	return ok and ms or 0
+end
+
+local function honkTick()
+	local now = nowMs()
+	local i = 1
+	while i <= #steps do   -- in order: a tap's start runs before its stop even in a slow frame
+		local s = steps[i]
+		if now >= s.at then
+			table.remove(steps, i)
+			pcall(s.run)
+		else
+			i = i + 1
+		end
+	end
+	if #steps == 0 then Events.OnTick.Remove(honkTick) end
+end
+
+function M.honk(x, y, z)
+	local ok, emitter = pcall(function() return getWorld():getFreeEmitter(x + 0.5, y + 0.5, z or 0) end)
+	if not ok or not emitter then return end
+	local start = nowMs()
+	if #steps == 0 then Events.OnTick.Add(honkTick) end
+	for _, tap in ipairs(M.HONK) do
+		local id
+		table.insert(steps, { at = start + tap[1], run = function() id = emitter:playSound("VehicleHornVan") end })
+		table.insert(steps, { at = start + tap[2], run = function() if id then emitter:stopSound(id) end end })
+	end
 end
 
 -- What the rider has toward the fare: the fare item, and for money, each

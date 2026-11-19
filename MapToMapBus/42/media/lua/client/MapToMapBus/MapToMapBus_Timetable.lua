@@ -36,8 +36,7 @@ Events.OnServerCommand.Add(onNews)
 -- The parked bus's horn, sent by a server (in single player it plays directly).
 Events.OnServerCommand.Add(function(module, command, args)
 	if module ~= M.MOD_ID or command ~= "horn" or not args then return end
-	local sq = getCell():getGridSquare(args.x, args.y, args.z)
-	if sq then pcall(function() getSoundManager():PlayWorldSound("VehicleHornVan", sq, 0, 40, 1.0, false) end) end
+	M.honk(args.x, args.y, args.z)
 end)
 
 -- The timetable window ------------------------------------------------------
@@ -78,7 +77,8 @@ local function stopNames(list, from)
 end
 
 local function nextBusText(lineId)
-	local interval, arrive, wait = M.schedule()
+	local _, arrive, wait = M.schedule()
+	local interval = M.interval(lineId)
 	if not M.lineEnabled(lineId) then return getText("IGUI_MapToMapBus_TT_Off") end
 	if M.isBoarding(lineId) then
 		return getText("IGUI_MapToMapBus_TT_InNow", hourText(arrive + wait))

@@ -70,6 +70,15 @@ public final class Api {
      */
     public static boolean serverProtect(Object player, boolean on) {
         try {
+            // The client learns of the change a moment later and its packets still
+            // carry the old god/ghost state; anti-cheat allows that only 500 ms for a
+            // non-admin, so give it the game's own grace (as role changes do).
+            try {
+                Object ai = Game.call(player, "getNetworkCharacterAI", new Class<?>[0]);
+                Game.call(ai, "setCheckAccessLevelDelay", new Class<?>[] {long.class}, 5000L);
+            } catch (Throwable t) {
+                Log.error("serverProtect: anti-cheat grace", t);
+            }
             Game.call(player, "setGhostMode", new Class<?>[] {boolean.class, boolean.class}, on, true);
             Game.call(player, "setGodMod", new Class<?>[] {boolean.class, boolean.class}, on, true);
             Game.callStatic("zombie.network.GameServer", "sendPlayerExtraInfo",
@@ -98,6 +107,90 @@ public final class Api {
             Log.error("serverRemoveZombie", t);
             return false;
         }
+    }
+
+    /**
+     * The map folder whose ground the game shows at tile (x, y): where map
+     * folders overlap, each cell is the first listed map's. "" if no map has
+     * that cell, null if it couldn't tell.
+     */
+    public static String cellMap(double x, double y) {
+        try {
+            Object header = Game.callStatic("zombie.iso.IsoLot", "getHeader",
+                    new Class<?>[] {int.class, int.class},
+                    (int) Math.floor(x / 256.0), (int) Math.floor(y / 256.0));
+            if (header == null) return "";
+            Object mf = Game.get(header, "mapFiles");
+            return mf == null ? "" : Game.mapDirectoryName(mf);
+        } catch (Throwable t) {
+            Log.error("cellMap", t);
+            return null;
+        }
+    }
+
+    /**
+     * How far a map folder was moved to keep it off maps listed before it, in
+     * tiles (0 when it is where its author put it). For other mods with spots
+     * of their own on a map: add this to them. See {@link Relocate}.
+     */
+    public static double shiftX(String dir) {
+        try {
+            return Relocate.shiftOf(dir)[0] * 256.0;
+        } catch (Throwable t) {
+            Log.error("shiftX(" + dir + ")", t);
+            return 0;
+        }
+    }
+
+    /** As {@link #shiftX}, north to south. */
+    public static double shiftY(String dir) {
+        try {
+            return Relocate.shiftOf(dir)[1] * 256.0;
+        } catch (Throwable t) {
+            Log.error("shiftY(" + dir + ")", t);
+            return 0;
+        }
+    }
+
+    /** Every moved folder: "dir<TAB>dxTiles<TAB>dyTiles" joined by ";"; "" if none moved. */
+    public static String shifts() {
+        try {
+            return Relocate.describeForLua();
+        } catch (Throwable t) {
+            Log.error("shifts", t);
+            return "";
+        }
+    }
+
+    /**
+     * The world map frame for a player at (x, y): the box of the world whose
+     * ground is there, "minX,minY,maxX,maxY" in tiles; "" when only one world
+     * is loaded or it can't tell. See MapToMapBus_WorldMap.lua.
+     */
+    public static String worldBox(double x, double y) {
+        return Relocate.worldBox(x, y);
+    }
+
+    /** Self-test checks (see {@link SelfTest}): result lines joined by newlines. */
+    public static String selfTestCells() { return SelfTest.cells(); }
+
+    public static String selfTestZones() { return SelfTest.zones(); }
+
+    public static String selfTestWorldMap() { return SelfTest.worldMap(); }
+
+    /** Pause (true) or resume a rider's body: wounds, healing, infection (see {@link BodyPause}). */
+    public static void pauseBody(Object character, boolean on) {
+        BodyPause.set(character, on);
+    }
+
+    /** Is this character's body paused? */
+    public static boolean bodyPaused(Object character) {
+        return BodyPause.isPaused(character);
+    }
+
+    /** Once the game has booted (Lua OnGameBoot): see {@link PatchFix}. */
+    public static void bootDone() {
+        PatchFix.run();
     }
 
     /** Warm the OS file cache with the destination's map files (background thread). */
@@ -134,6 +227,16 @@ public final class Api {
     /** A line on the ride screen in place of the trip stage (arriving: "securing the bus stop"); "" clears it. */
     public static void rideNote(String text) {
         RideScreen.note(text);
+    }
+
+    /** The bus waits at the stop for other passengers (true) or pulls away now (false). */
+    public static void rideHold(boolean waiting) {
+        RideScreen.hold(waiting);
+    }
+
+    /** Called after rideBegin: the ride's length in miles, shown as miles to go. */
+    public static void rideMiles(double miles) {
+        RideScreen.miles(miles);
     }
 
     /** Called after rideBegin: true when the ride goes to another map (town, country, town). */
@@ -176,14 +279,15 @@ public final class Api {
         String[] names = folder == null ? null : folder.list();
         if (names == null) return null;
         List<Object> loaded = Game.mapFiles();
+        int[] shift = Relocate.shiftOf(dir);   // where the map goes in this world
         for (String name : names) {
             if (!name.endsWith(".lotheader")) continue;
             String[] xy = name.substring(0, name.length() - ".lotheader".length()).split("_");
             if (xy.length != 2) continue;
             int cx, cy;
             try {
-                cx = Integer.parseInt(xy[0].trim());
-                cy = Integer.parseInt(xy[1].trim());
+                cx = Integer.parseInt(xy[0].trim()) + shift[0];
+                cy = Integer.parseInt(xy[1].trim()) + shift[1];
             } catch (NumberFormatException notACell) {
                 continue;
             }

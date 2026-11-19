@@ -33,6 +33,9 @@ end
 Events = setmetatable({}, { __index = function(t, k)
     local e = { list = {} }
     e.Add = function(f) table.insert(e.list, f) end
+    e.Remove = function(f)
+        for i = #e.list, 1, -1 do if e.list[i] == f then table.remove(e.list, i) end end
+    end
     rawset(t, k, e)
     return e
 end })
@@ -149,6 +152,7 @@ def load_all(lua, req, sandbox="{}"):
         if o.ArrivalHour == nil then o.ArrivalHour = 9 end
         if o.WaitHours == nil then o.WaitHours = 3 end""")
     req("MapToMapBus/MapToMapBus_Core")
+    req("MapToMapBus/MapToMapBus_Relocate")
     req("MapToMapBus/Stops/Vanilla_Kentucky")
     req("MapToMapBus/MapToMapBus_Server")
     lua.execute(TESTVILLE)
@@ -277,8 +281,12 @@ def test_ticket_office():
     cmd, why, _ = ride(51740, 47543, 15, to="tv_north", line="Megabust")
     check(cmd == "denied" and why == "IGUI_MapToMapBus_NoRoute", "Megabust doesn't run within a map")
     lua.execute("setClock(9, 6, 10)")
+    check(e("MapToMapBus.isBoarding('Megabust')") is True and e("MapToMapBus.isBoarding('SlowHound')") is False,
+          "by default a link between maps runs every day; a local line keeps its weekly day")
+    lua.execute("SandboxVars.MapToMapBus.LinkIntervalDays = 7")
     cmd, why, _ = ride(51740, 47543, 15)
-    check(cmd == "denied" and why == "IGUI_MapToMapBus_NotHere", "no bus on day 2")
+    check(cmd == "denied" and why == "IGUI_MapToMapBus_NotHere", "links set to weekly: no bus on day 2")
+    lua.execute("SandboxVars.MapToMapBus.LinkIntervalDays = nil")
 
 
 KY_GROUP = "{ 'Brandenburg, KY', 'West Point, KY', 'Muldraugh, KY' }"
@@ -299,6 +307,101 @@ def test_other_worlds_need_java():
     check([str(d) for d in dirs] == ["Testville"], "the destination's world group is what gets mounted")
     lua.execute("isClient = function() return true end")
     check(e("MapToMapBus.reach(tv)") is None, "no adding maps in multiplayer")
+
+
+def test_overlapping_maps():
+    """Real USA spans Kentucky: where it is listed first, its ground is what's there."""
+    lua, req = runtime()
+    lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Testville' }} }}")
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("""mul = MapToMapBus.stops['ky_muldraugh']; lou = MapToMapBus.stops['ky_louisville']
+        MapToMapBusJava = { check = function() return '' end, addMaps = function() return '' end,
+            cellMap = function(x, y) return OWNER end }""")
+    check(e("MapToMapBus.stopLoaded(mul)") is True, "a cell whose owner the game can't tell yet: served as before")
+    lua.execute("OWNER = 'Muldraugh, KY'")
+    check(e("MapToMapBus.stopLoaded(mul)") is True, "a stop on its own map's ground is served")
+    lua.execute("OWNER = 'Real USA Country'")
+    check(e("MapToMapBus.stopLoaded(mul)") is True, "and that answer is kept (cells don't change hands mid-game)")
+    check(e("MapToMapBus.stopLoaded(lou)") is False, "a stop on another map's ground (listed first) is not served")
+    check(e("MapToMapBus.reach(lou)") is None, "nor offered: its map is in the save, so it isn't 'addable' either")
+    names = [str(s.name) for s in e("MapToMapBus.destinations(mul, 'SlowHound')").values()]
+    check(str(e("lou.name")) not in names, "and it drops out of the destinations")
+    lua.execute("MapToMapBusJava.cellMap = function() error('boom') end")
+    check(e("MapToMapBus.stopLoaded(lou)") is False, "the answer is kept even if the Java side later fails")
+
+
+def test_moved_map():
+    """A map moved off another world: its zones, spawn points and registered stops follow it."""
+    lua, req = runtime()
+    lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Testville' }} }}")
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("""
+        MapToMapBusJava = { check = function() return '' end,
+            shiftX = function(d) if d == 'Moved Map' then return 0 end return 0 end,
+            shiftY = function(d) if d == 'Moved Map' then return 56064 end return 0 end }
+        FILES['media/maps/Moved Map/objects.lua'] = [[objects = {
+            { name = 'Town', type = 'TownZone', x = 100, y = 200, z = 0, width = 10, height = 10 },
+            { name = 'Lot', type = 'ParkingStall', z = 0, geometry = 'polygon', points = { 1, 2, 3, 4 } } }]]
+        FILES['media/maps/Moved Map/spawnpoints.lua'] = [[function SpawnPoints() return {
+            unemployed = { { posX = 500, posY = 600, posZ = 0 }, { worldX = 2, worldY = 3, posX = 10, posY = 20, posZ = 0 } } } end]]
+        FILES['media/maps/Testville/objects.lua'] = [[objects = { { name = 'Still', type = 'TownZone', x = 7, y = 8 } }]]
+        reloadLuaFile('media/maps/Moved Map/objects.lua')
+        moved = objects
+        reloadLuaFile('media/maps/Testville/objects.lua')
+        still = objects
+        reloadLuaFile('media/maps/Moved Map/spawnpoints.lua')
+        pts = SpawnPoints().unemployed""")
+    check(e("moved[1].x") == 100 and e("moved[1].y") == 200 + 56064, "a moved map's zones move with it")
+    check(e("moved[2].points[1]") == 1 and e("moved[2].points[2]") == 2 + 56064 and e("moved[2].points[4]") == 4 + 56064,
+          "geometry zones too, point by point")
+    check(e("still[1].x") == 7 and e("still[1].y") == 8, "a map that was not moved keeps its zones")
+    check(e("pts[1].posX") == 500 and e("pts[1].posY") == 600 + 56064, "its spawn points move")
+    check(e("pts[2].worldX") is None and e("pts[2].posX") == 610 and e("pts[2].posY") == 920 + 56064,
+          "old-style spawn points (300-tile cells) are made absolute and moved")
+    check(e("#MapToMapBus.spawnPointsOf('media/maps/Moved Map/spawnpoints.lua')") == 2
+          and e("MapToMapBus.spawnPointsOf('media/maps/Moved Map/spawnpoints.lua')[1].y") == 600 + 56064,
+          "the bus's own reading of spawn points (automatic stops) sees them moved")
+    lua.execute("""MapToMapBus.addStop{ id = 'moved_stop', name = 'Moved', map = 'Moved Map', x = 10, y = 20,
+            booth = { x = 12, y = 22, f = 'S' } }
+        st = MapToMapBus.stops['moved_stop']; mul = MapToMapBus.stops['ky_muldraugh']; mulx, muly = mul.x, mul.y
+        MapToMapBus.placeStops()""")
+    check(e("st.x") == 10 and e("st.y") == 20 + 56064, "a registered stop follows its moved map")
+    check(e("st.boothAt.x") == 12 and e("st.boothAt.y") == 22 + 56064, "and so does its booth spot")
+    check(e("mul.x == mulx and mul.y == muly"), "stops of maps that were not moved stay put")
+    lua.execute("MapToMapBus.placeStops()")
+    check(e("st.y") == 20 + 56064 and e("st.boothAt.y") == 22 + 56064, "placing again moves nothing twice")
+    lua.execute("MapToMapBusJava.shiftY = function() return 0 end; MapToMapBus.placeStops()")
+    check(e("st.y") == 20 and e("st.boothAt.y") == 22, "a later game where the map isn't moved puts them back")
+    lua.execute("MapToMapBusJava = nil; MapToMapBus.placeStops()")
+    check(e("st.y") == 20, "without the Java side nothing moves")
+
+
+def test_town_folders_on_another_folders_ground():
+    """Real USA's towns are folders of spawn points only, standing on 'Real USA Country'."""
+    lua, req = runtime()
+    lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Real USA Country', 'RUSA Spawn 13' }} }}")
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("""LOTS = List({ 'Muldraugh, KY', 'Real USA Country' })
+        MAPINFO = MAPINFO or {}
+        MAPINFO['RUSA Spawn 13'] = { title = 'Oak Ridge, Tennessee', lots = { 'Real USA Country' } }
+        MapToMapBus.addStop{ id = 'oak', name = 'Oak Ridge, Tennessee', map = 'RUSA Spawn 13', x = 87687, y = 44271,
+            lines = { 'SlowHound', 'Trailwaze', 'Megabust' }, hub = true, auto = true }
+        oak = MapToMapBus.stops.oak
+        MapToMapBusJava = { check = function() return '' end, cellMap = function() return OWNER end }""")
+    check(str(e("MapToMapBus.groundDir('RUSA Spawn 13')")) == "Real USA Country",
+          "a town folder with no ground of its own stands on its lots= folder")
+    check(e("MapToMapBus.stopLoaded(oak)") is True and str(e("MapToMapBus.reach(oak)")) == "loaded",
+          "so its stop is in this world (the game lists only folders with ground of their own)")
+    lua.execute("OWNER = 'Real USA Country'")
+    check(e("MapToMapBus.shadowedBy(oak)") is None, "and the ground under it being that folder's is no overlap")
+    lua.execute("""MapToMapBus.addStop{ id = 'oak2', name = 'Under Kentucky', map = 'RUSA Spawn 13', x = 1000, y = 1000,
+            lines = { 'SlowHound' }, auto = true }
+        OWNER = 'Muldraugh, KY'""")
+    check(e("MapToMapBus.stopLoaded(MapToMapBus.stops.oak2)") is False,
+          "one of its stops under another map's ground is still left out")
 
 
 def test_ticket_office_other_world():
@@ -335,10 +438,11 @@ def test_server_moves_and_protects_riders():
     e = lua.eval
     lua.execute("""LOTS = List({ 'Testville', 'Muldraugh, KY' })
         isServer = function() return true end
-        MOVES, SAFE = {}, {}
+        MOVES, SAFE, PAUSED = {}, {}, {}
         MapToMapBusJava = {
             serverTeleport = function(p, x, y, z) table.insert(MOVES, { x = x, y = y }) return true end,
-            serverProtect = function(p, on) table.insert(SAFE, on) return true end }
+            serverProtect = function(p, on) table.insert(SAFE, on) return true end,
+            pauseBody = function(p, on) table.insert(PAUSED, on) end }
         setClock(9, 5, 10); SENT = {}; P = makePlayer(51740, 47543, 30)
         P.md = {}; function P:getModData() return self.md end
         function P:getUsername() return 'rider' end""")
@@ -349,6 +453,7 @@ def test_server_moves_and_protects_riders():
     lua.execute("fire('OnClientCommand', 'MapToMapBus', 'protect', P, { on = true })")
     check(e("SAFE[1]") is True and e("P.md.MapToMapBusSafe") is True,
           "with a ticket the server makes the rider safe (and remembers it on the player)")
+    check(e("PAUSED[1]") is True, "and pauses their body: wounds don't bleed or heal on the bus")
     lua.execute("mul = MapToMapBus.stops.ky_muldraugh")
     lua.execute("fire('OnClientCommand', 'MapToMapBus', 'move', P, { x = 1000, y = 1000, z = 0 })")
     check(e("#MOVES") == 0, "a move anywhere but the ticket's stop is refused")
@@ -356,6 +461,7 @@ def test_server_moves_and_protects_riders():
     check(e("#MOVES") == 1 and e("MOVES[1].x") == e("mul.x + 3"), "a move to the ticket's stop: the server teleports them")
     lua.execute("fire('OnClientCommand', 'MapToMapBus', 'protect', P, { on = false })")
     check(e("SAFE[2]") is False and e("P.md.MapToMapBusSafe") is None, "the end of the grace: back to normal")
+    check(e("PAUSED[#PAUSED]") is False, "and the body runs again")
     # A rider who dropped mid-ride is let go when next seen.
     lua.execute("""P.md.MapToMapBusSafe = true
         getOnlinePlayers = function() return List({ P }) end
@@ -413,6 +519,95 @@ def test_ticket_office_resists_a_modified_client():
     # A flood is ignored.
     lua.execute("for i = 1, 100 do cmd('move', { x = lou.x, y = lou.y }) end")
     check(e("#MOVES") <= 6, "a flood of commands is ignored")
+
+
+def test_shared_departure_on_a_server():
+    lua, req = runtime()
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("""LOTS = List({ 'Testville', 'Muldraugh, KY' })
+        isServer = function() return true end
+        NOW = 1000000; getTimestampMs = function() return NOW end
+        local function rider(name, id)
+            local p = makePlayer(10624, 9885, 50); p.x, p.y = 10624, 9885
+            function p:getX() return self.x end
+            function p:getY() return self.y end
+            p.md = {}; function p:getModData() return self.md end
+            function p:getUsername() return name end
+            function p:getOnlineID() return id end
+            return p
+        end
+        P, Q, R = rider('first', 1), rider('second', 2), rider('third', 3)
+        getOnlinePlayers = function() return List({ P, Q, R }) end
+        function to(p, c, a) fire('OnClientCommand', 'MapToMapBus', c, p, a or {}) end
+        function sentTo(cmdName) local out = {} for _, s in ipairs(SENT) do if s.command == cmdName then table.insert(out, s) end end return out end
+        setClock(9, 1, 10); SENT = {}
+        to(P, 'ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' })""")
+    check(e("#sentTo('boarding')") == 1 and e("#sentTo('depart')") == 0,
+          "with others online a paid rider boards and waits; the bus doesn't leave at once")
+    check(e("sentTo('boarding')[1].args.leaveIn") == 120, "for the sandbox Boarding wait (2 minutes by default)")
+    check(e("P.money()") < 50, "the fare is taken when they board")
+    check(str(e("MapToMapBus.departingLine('ky_muldraugh')")) == "SlowHound", "the waiting bus stays parked at its stop")
+    lua.execute("""NOW = NOW + 30000; setClock(9, 1, 13)
+        to(Q, 'ride', { from = 'ky_muldraugh', to = 'ky_westpoint', line = 'SlowHound' })""")
+    check(e("#sentTo('boarding')") == 2 and e("sentTo('boarding')[2].args.leaveIn") == 90,
+          "a second rider joins the same bus (even past its timetable window) and leaves with it, in 90 s")
+    lua.execute("""to(R, 'ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' })
+        to(R, 'refund', { ticket = sentTo('boarding')[3].args.ticket })""")
+    check(e("R.money()") == 50, "a rider who gets off before it leaves is refunded in full")
+    lua.execute("NOW = NOW + 60000; for i = 1, 60 do fire('OnTick') end")
+    check(e("#sentTo('depart')") == 0, "not before its time")
+    lua.execute("NOW = NOW + 31000; for i = 1, 60 do fire('OnTick') end")
+    departs = e("sentTo('depart')")
+    check(len(departs) == 2, "when the wait is over everyone still aboard leaves together (not the one who got off)")
+    check(e("MapToMapBus.departingLine('ky_muldraugh')") is None, "and the bus is no longer held at the stop")
+    lua.execute("for i = 1, 60 do fire('OnTick') end")
+    check(e("#sentTo('depart')") == 2, "each rider is sent off once")
+
+
+def test_last_rider_off_keeps_the_bus():
+    lua, req = runtime()
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("""LOTS = List({ 'Testville', 'Muldraugh, KY' })
+        isServer = function() return true end
+        NOW = 1000000; getTimestampMs = function() return NOW end
+        P = makePlayer(10624, 9885, 50); function P:getUsername() return 'one' end; function P:getOnlineID() return 1 end
+        Q = makePlayer(10624, 9885, 50); function Q:getUsername() return 'two' end; function Q:getOnlineID() return 2 end
+        getOnlinePlayers = function() return List({ P, Q }) end
+        function count(c) local n = 0 for _, s in ipairs(SENT) do if s.command == c then n = n + 1 end end return n end
+        setClock(9, 1, 10); SENT = {}
+        fire('OnClientCommand', 'MapToMapBus', 'ride', P, { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' })
+        for _, s in ipairs(SENT) do if s.command == 'boarding' then TICKET = s.args.ticket end end
+        NOW = NOW + 20000
+        fire('OnClientCommand', 'MapToMapBus', 'refund', P, { ticket = TICKET })""")
+    check(e("P.money()") == 50 and e("MapToMapBus.departingLine('ky_muldraugh')") is None,
+          "the only rider gets off: refunded, and the countdown is off")
+    lua.execute("NOW = NOW + 200000; for i = 1, 60 do fire('OnTick') end")
+    check(e("count('depart')") == 0, "the bus doesn't leave; it keeps to its normal day at the stop")
+    check(e("MapToMapBus.isBoarding('SlowHound')") is True, "and still takes riders while its window is open")
+    # Someone who drops out of the game while waiting aboard counts as getting off.
+    lua.execute("""SENT = {}
+        fire('OnClientCommand', 'MapToMapBus', 'ride', P, { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' })
+        getOnlinePlayers = function() return List({ Q }) end
+        fire('EveryOneMinute')""")
+    check(e("MapToMapBus.departingLine('ky_muldraugh')") is None, "a rider who left the game while aboard doesn't hold the bus")
+
+
+def test_alone_on_a_server_leaves_at_once():
+    lua, req = runtime()
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("""LOTS = List({ 'Testville', 'Muldraugh, KY' })
+        isServer = function() return true end
+        NOW = 1000000; getTimestampMs = function() return NOW end
+        P = makePlayer(10624, 9885, 50)
+        function P:getUsername() return 'solo' end
+        function P:getOnlineID() return 1 end
+        getOnlinePlayers = function() return List({ P }) end
+        setClock(9, 1, 10); SENT = {}
+        fire('OnClientCommand', 'MapToMapBus', 'ride', P, { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' })""")
+    check(str(e("SENT[#SENT].command")) == "depart", "alone on the server the bus leaves at once")
 
 
 def test_arrival_on_a_dedicated_server():
@@ -541,6 +736,169 @@ def test_trip_hours():
     check(abs(e("MapToMapBus.distanceKm(a, b)") - 5) < 1e-9, "same map without coordinates: a tile is a metre")
     lua.execute("SandboxVars.MapToMapBus.BusSpeedMph = 60")
     check(abs(e("MapToMapBus.tripHours(mul, sq)") - (km / (60 / 0.621371) + 0.5)) < 1e-6, "the bus speed option (mph) changes the trip")
+
+
+def test_auto_stops_on_a_dedicated_server():
+    """A dedicated server's map groups list only vanilla; the save's own map list has the rest."""
+    lua, req = runtime()
+    lua.execute(f"GROUPS = {{ {KY_GROUP} }}")
+    lua.execute(r"""
+        FILES['media/maps/RUSA Spawn 13/spawnpoints.lua'] = [[
+            function SpawnPoints() return { unemployed = { { posX = 87687, posY = 44271, posZ = 0 } } } end ]]
+        MAPINFO['RUSA Spawn 13'] = { title = 'Oak Ridge, Tennessee', lots = { 'Real USA Country' } }
+        MAPINFO['Real USA Country'] = { title = 'Real USA' }
+        WORLDMAP = ''
+        function getWorld() return { getMap = function() return WORLDMAP end } end
+    """)
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("MapToMapBus.ensureAutoStops()")
+    check(e("MapToMapBus.stops['auto:RUSA Spawn 13:Oak Ridge, Tennessee']") is None,
+          "before the save's map list can be read no automatic stops are made (not from half the picture)")
+    lua.execute("""WORLDMAP = 'Springfield, Missouri;Muldraugh, KY;Real USA Country;RUSA Spawn 13'
+        LOTS = List({ 'Muldraugh, KY', 'Real USA Country' })
+        MapToMapBus.ensureAutoStops()""")
+    oak = e("MapToMapBus.stops['auto:RUSA Spawn 13:Oak Ridge, Tennessee']")
+    check(oak is not None and str(oak.map) == "RUSA Spawn 13",
+          "a map in the save but not in the map groups gets its automatic stops (Real USA on a server)")
+    check(e("MapToMapBus.worlds().byDir['RUSA Spawn 13'] == MapToMapBus.worlds().byDir['Real USA Country']") is True,
+          "a folder and the folder whose ground it borrows (lots=) are one world")
+    check(e("MapToMapBus.worlds().byDir['West Point, KY'] == MapToMapBus.worlds().byDir['Muldraugh, KY']") is True,
+          "vanilla's towns stay in Kentucky's world (which has its own stops)")
+    check(e("MapToMapBus.stopLoaded(MapToMapBus.stops['auto:RUSA Spawn 13:Oak Ridge, Tennessee'])") is True,
+          "and the stop is in this world")
+
+
+def test_self_test():
+    """The self-test's world checks: stops and spawn points on their own map's ground; client and server agree."""
+    lua, req = runtime()
+    lua.execute(f"GROUPS = {{ {KY_GROUP} }}")
+    lua.execute(r"""
+        FILES['media/maps/RUSA Spawn 13/spawnpoints.lua'] = [[
+            function SpawnPoints() return { unemployed = { { posX = 87687, posY = 100271, posZ = 0 } } } end ]]
+        MAPINFO['RUSA Spawn 13'] = { title = 'Oak Ridge, Tennessee', lots = { 'Real USA Country' } }
+        MAPINFO['Real USA Country'] = { title = 'Real USA' }
+        WORLDMAP = 'Muldraugh, KY;Real USA Country;RUSA Spawn 13'
+        function getWorld() return { getMap = function() return WORLDMAP end } end
+        SWITCH = false
+        function getFileReader(name) if SWITCH and name == 'MapToMapBus_selftest.txt' then return { close = function() end } end end
+        WRITTEN = {}
+        function getFileWriter(name) return { write = function(_, l) table.insert(WRITTEN, l) end, close = function() end } end
+    """)
+    load_all(lua, req)
+    req("MapToMapBus/MapToMapBus_SelfTest")
+    e = lua.eval
+    # As on a server: the town folder is in the map list itself, its ground is the country folder's.
+    lua.execute(r"""LOTS = List({ 'Muldraugh, KY', 'Real USA Country', 'RUSA Spawn 13' })
+        MapToMapBusJava = { check = function() return '' end,
+            cellMap = function(x, y) if y > 56064 then return 'Real USA Country' end return 'Muldraugh, KY' end,
+            shifts = function() return 'Real USA Country\t0\t56064' end,
+            selfTestCells = function() return 'PASS cells: fake' end, selfTestZones = function() return 'SKIP zones: fake' end }
+        T = MapToMapBus.selfTest""")
+    check(e("T.enabled()") is False, "off without the switch file")
+    lua.execute("SWITCH = true")
+    check(e("T.enabled()") is True, "on with it")
+    lua.execute("T.reset(); T.runWorldChecks(); res, P, F = T.results()")
+    lines = [str(l) for l in e("res").values()]
+    check(e("F") == 0, "a placed world passes: " + "; ".join(l for l in lines if l.startswith("FAIL")))
+    check(any(l.startswith("PASS stops: all") for l in lines), "every stop stands on its own map's ground")
+    check(any(l.startswith("PASS stops:") and "are served" in l for l in lines),
+          "and every one is served: a listed town folder on its country folder's ground isn't 'shadowed'")
+    check(any(l.startswith("PASS stops: world") and "Real USA" in l for l in lines), "the moved world has stops")
+    check(any(l.startswith("PASS spawns:") for l in lines), "spawn points land on their own map")
+    check(any(l == "PASS cells: fake" for l in lines), "the Java checks' lines are included")
+    # A stop left where its map used to be.
+    lua.execute("""MapToMapBus.stops['ky_muldraugh'].authorY = 70000
+        T.reset(); T.checkStops(); res, P, F = T.results()""")
+    lines = [str(l) for l in e("res").values()]
+    check(any(l.startswith("FAIL stops:") and "ky_muldraugh" in l and "Real USA Country" in l for l in lines),
+          "a stop on another map's ground fails, naming it")
+    # Client and server agreement.
+    lua.execute(r"""SENTBACK = nil
+        function sendServerCommand(p, mod, cmd, args) SENTBACK = args.line end
+        T.onClientCommand('MapToMapBusSelfTest', 'shifts', { getUsername = function() return 'p' end }, { shifts = 'Real USA Country\t0\t56064' })""")
+    check(str(e("SENTBACK")).startswith("PASS agree"), "same placement on both sides passes")
+    lua.execute("""T.onClientCommand('MapToMapBusSelfTest', 'shifts', { getUsername = function() return 'p' end }, { shifts = '' })""")
+    check(str(e("SENTBACK")).startswith("FAIL agree"), "a client that moved nothing fails")
+    lua.execute("T.reset(); T.add('PASS a'); T.add('FAIL b'); T.finish()")
+    check(str(e("WRITTEN[#WRITTEN]")).strip() == "DONE pass=1 fail=1","results are written, ending with a count")
+
+
+def test_world_map_follows_the_player():
+    """With several worlds, the world map and mini map are framed to the player's world and open on the player."""
+    lua, req = runtime()
+    lua.execute(r"""
+        PX, PY = 100, 100
+        PLAYER = { getX = function() return PX end, getY = function() return PY end }
+        function getSpecificPlayer() return PLAYER end
+        function makeAPI()
+            local api = { b = { 0, 0, 1, 1 }, zoom = 18, centre = nil, sets = 0 }
+            function api:getMinXInSquares() return self.b[1] end
+            function api:getMinYInSquares() return self.b[2] end
+            function api:getMaxXInSquares() return self.b[3] end
+            function api:getMaxYInSquares() return self.b[4] end
+            function api:getZoomF() return self.zoom end
+            function api:setZoom(z) self.zoom = z end
+            function api:setBoundsInSquares(a, b, c, d) self.b = { a, b, c, d }; self.sets = self.sets + 1; self.zoom = 12 end
+            function api:centerOn(x, y) self.centre = { x, y } end
+            return api
+        end
+        ISWorldMap = { ShowWorldMap = function(playerNum)
+            if not ISWorldMap_instance then ISWorldMap_instance = { mapAPI = makeAPI(), character = PLAYER } end
+        end }
+        ISMiniMapInner = { prerender = function() end }
+        -- Two worlds: Kentucky up north, a moved country below it.
+        MapToMapBusJava = { worldBox = function(x, y)
+            if y < 50000 then return '0,0,19967,16127' end
+            return '0,56064,120831,133887'
+        end }
+    """)
+    lua.globals().require = lambda name: None
+    lua.execute((LUA / "client" / "MapToMapBus" / "MapToMapBus_WorldMap.lua").read_text(encoding="utf-8"))
+    e = lua.eval
+    lua.execute("ISWorldMap.ShowWorldMap(0); api = ISWorldMap_instance.mapAPI")
+    check(e("api.b[3]") == 19967 and e("api.b[4]") == 16127, "opened in Kentucky: framed to Kentucky's world")
+    check(e("api.centre[1]") == 100 and e("api.centre[2]") == 100, "and centred on the player")
+    check(e("api.zoom") == 18, "keeping the zoom")
+    lua.execute("api.centre = nil; PX, PY = 300, 300; ISWorldMap.ShowWorldMap(0)")
+    check(e("api.centre") is None and e("api.sets") == 1, "a short walk: the map opens where it was left (as vanilla)")
+    lua.execute("PX, PY = 60000, 80000; ISWorldMap.ShowWorldMap(0)")
+    check(e("api.b[2]") == 56064 and e("api.b[4]") == 133887, "after a ride to the other world: framed to that world")
+    check(e("api.centre[1]") == 60000 and e("api.centre[2]") == 80000, "and it opens on the player there")
+    lua.execute("api.centre = nil; PX, PY = 90000, 120000; ISWorldMap.ShowWorldMap(0)")
+    check(e("api.centre[1]") == 90000, "a long ride within one world: it opens on the player too")
+    lua.execute("""mini = { playerNum = 0, mapAPI = makeAPI() }
+        ISMiniMapInner.prerender(mini)""")
+    check(e("mini.mapAPI.b[2]") == 56064, "the mini map is framed to the player's world")
+    lua.execute("PX, PY = 100, 100; for i = 1, 130 do ISMiniMapInner.prerender(mini) end")
+    check(e("mini.mapAPI.b[4]") == 16127 and e("mini.mapAPI.centre[2]") == 100,
+          "and switches (centred on the player) after a ride, within a couple of seconds")
+    lua.execute("MapToMapBusJava.worldBox = function() return '' end; ISWorldMap_instance = nil; ISWorldMap.ShowWorldMap(0)")
+    check(e("ISWorldMap_instance.mapAPI.sets") == 0, "one world loaded: the game's own framing is left alone")
+
+
+def test_horn_is_two_short_taps():
+    """The bus horn: two short taps on a world emitter, each stopped (the game's horn sound loops)."""
+    lua, req = runtime()
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("""
+        NOW = 1000
+        function getTimestampMs() return NOW end
+        PLAYS, STOPS, NEXT = {}, {}, 0
+        EMITTER = { playSound = function(self, name) NEXT = NEXT + 1; table.insert(PLAYS, { name = name, at = NOW, id = NEXT }); return NEXT end,
+                    stopSound = function(self, id) table.insert(STOPS, { id = id, at = NOW }) end }
+        function getWorld() return { getFreeEmitter = function() return EMITTER end } end
+        MapToMapBus.honk(10, 20, 0)
+        function tickTo(t) NOW = t; fire('OnTick') end
+        tickTo(1000); tickTo(1300); tickTo(1400); tickTo(1700)""")
+    check(e("#PLAYS") == 2 and str(e("PLAYS[1].name")) == "VehicleHornVan", "two taps of the van horn")
+    check(e("#STOPS") == 2 and e("STOPS[1].id") == e("PLAYS[1].id") and e("STOPS[2].id") == e("PLAYS[2].id"),
+          "each one stopped (the sound would loop like a held horn)")
+    check(e("STOPS[1].at - PLAYS[1].at") <= 400 and e("PLAYS[2].at") > e("STOPS[1].at"), "short, with a gap: beep beep")
+    lua.execute("""PLAYS, STOPS = {}, {}; MapToMapBus.honk(1, 1, 0); tickTo(5000)""")
+    check(e("#PLAYS") == 2 and e("#STOPS") == 2 and e("STOPS[1].at") >= e("PLAYS[1].at"),
+          "after a long hitch every step still runs, each tap started before it's stopped")
 
 
 def test_spawn_region_stops():

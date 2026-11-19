@@ -37,7 +37,15 @@ local trip -- the ride in progress, see depart()
 local onTick
 
 -- Hours of sitting on a bus, applied to the rider on arrival.
-local PER_HOUR = { HUNGER = 0.015, THIRST = 0.025, FATIGUE = 0.02, BOREDOM = 1.5 }
+-- Each stat's rate an hour on the bus (sandbox Toll*PerHour; the defaults are an ordinary day's).
+local function perHour()
+	return {
+		HUNGER = tonumber(M.option("TollHungerPerHour", 0.015)) or 0.015,
+		THIRST = tonumber(M.option("TollThirstPerHour", 0.025)) or 0.025,
+		FATIGUE = tonumber(M.option("TollFatiguePerHour", 0.02)) or 0.02,
+		BOREDOM = tonumber(M.option("TollBoredomPerHour", 1.5)) or 1.5,
+	}
+end
 
 -- Scaled by the sandbox Ride toll (percent; 0 turns it off).
 local function rideCost(player, hours)
@@ -45,7 +53,7 @@ local function rideCost(player, hours)
 	hours = hours * toll
 	if hours <= 0 or not CharacterStat then return end
 	local stats = player:getStats()
-	for key, rate in pairs(PER_HOUR) do
+	for key, rate in pairs(perHour()) do
 		local stat = CharacterStat[key]
 		if stat then
 			pcall(function()
@@ -97,9 +105,26 @@ end
 -- Without the Java side only rides within the loaded maps run, behind the
 -- simple fade overlay.
 
+-- On a server, the rider's own client drops its god and ghost modes first,
+-- before asking the server to let them go. Otherwise its next packets would
+-- still carry them after the server switched them off, and the server's
+-- anti-cheat kicks a player whose packets claim powers they no longer have.
+-- Turning them off on our own side is always allowed.
+local function dropSafeHere(p)
+	if not isClient() then return end
+	-- The forced form: the plain setGodMod(false) does nothing for a player who
+	-- isn't an admin (it checks the role's ToggleGodModHimself).
+	pcall(function() p:setGodMod(false, true) end)
+	pcall(function() p:setGhostMode(false, true) end)
+end
+
 -- On a server the server does it (it owns the player): see the ticket office.
 local function protect(p, on)
+	-- The rider's body waits too: wounds don't bleed or heal, infection doesn't
+	-- grow, from boarding until they're off the bus (see BodyPause.java).
+	if MapToMapBusJava and MapToMapBusJava.pauseBody then pcall(MapToMapBusJava.pauseBody, p, on and true or false) end
 	if isClient() then
+		if not on then dropSafeHere(p) end
 		sendClientCommand(p, M.MOD_ID, "protect", { on = on, playerNum = p:getPlayerNum() })
 		return
 	end
@@ -118,10 +143,12 @@ end
 local function refund(p, ticket)
 	if not ticket or (trip and trip.refunded) then return end
 	if trip and trip.ticket == ticket then trip.refunded = true end
+	dropSafeHere(p)   -- a refund lets the rider go on the server
 	sendClientCommand(p, M.MOD_ID, "refund", { ticket = ticket, playerNum = p:getPlayerNum() })
 end
 
 local function closeTicket(p, ticket)
+	if ticket then dropSafeHere(p) end
 	if ticket then sendClientCommand(p, M.MOD_ID, "done", { ticket = ticket, playerNum = p:getPlayerNum() }) end
 end
 
@@ -203,14 +230,16 @@ end
 -- After a ride the rider stays unseen and unhurt a little longer (sandbox
 -- Arrival grace), to get their bearings before the dead notice them.
 local function startGrace(p)
-	local secs = tonumber(M.option("ArrivalGraceSeconds", 15)) or 15
+	local secs = tonumber(M.option("ArrivalGraceSeconds", 10)) or 10
 	local now = nowMs()
+	-- The bus honks that it's in (on a server the server does it, on "landed").
+	if not isClient() and M.arrivalHorn then pcall(M.arrivalHorn, trip.stop.id) end
 	if secs <= 0 or not now then return stopTrip(p) end
 	-- Keep the zombies already calmed while the screen was up: release() must
 	-- give each one back its own state, or it would stand idle for good.
 	trip.phase, trip.t, trip.graceEnd = "grace", 0, now + secs * 1000
 	-- The rider steps off now: 10 more seconds of clearing round them.
-	trip.clearUntil = now + 10000
+	trip.clearUntil = now + (tonumber(M.option("StepOffClearSeconds", 10)) or 10) * 1000
 	if isClient() then sendClientCommand(p, M.MOD_ID, "landed", { playerNum = p:getPlayerNum() }) end
 	trip.calmed = trip.calmed or {}
 	calm(p)
@@ -227,7 +256,7 @@ local function finish(p, ok, reason)
 	trip.ok = ok
 	if not ok then
 		refund(p, trip.ticket)
-		HaloTextHelper.addBadText(p, getText(reason or "IGUI_MapToMapBus_AddFailed"))
+		if reason ~= "" then HaloTextHelper.addBadText(p, getText(reason or "IGUI_MapToMapBus_AddFailed")) end
 	end
 	if trip.java and MapToMapBusJava.screenUp() then
 		trip.phase, trip.t = "landed", 0
@@ -238,10 +267,45 @@ local function finish(p, ok, reason)
 	end
 end
 
+-- Waiting aboard for the bus to leave: the countdown on the ride screen.
+local function waitText()
+	local left = math.max(0, math.ceil(((trip.leaveAt or 0) - (nowMs() or 0)) / 1000))
+	local key = ""
+	pcall(function() key = Keyboard.getKeyName(getCore():getKey("Interact")) end)
+	return getText("IGUI_MapToMapBus_Waiting", string.format("%d:%02d", math.floor(left / 60), left % 60), key)
+end
+
+local function showWait()
+	local text = waitText()
+	if trip.java and MapToMapBusJava.rideNote then pcall(MapToMapBusJava.rideNote, text) end
+	if trip.overlay then trip.overlay.text = text end
+end
+
+-- The bus pulls away: the ride proper starts.
+local function pullAway()
+	if trip.java and MapToMapBusJava.rideHold then pcall(MapToMapBusJava.rideHold, false) end
+	if trip.java and MapToMapBusJava.rideNote then pcall(MapToMapBusJava.rideNote, "") end
+	if trip.overlay then trip.overlay.text = trip.rideText end
+	trip.phase, trip.t, trip.boardAt = "board", 0, nil
+end
+
+-- Getting off before the bus leaves: the fare comes back.
+local function getOff()
+	local p = trip.player
+	HaloTextHelper.addGoodText(p, getText("IGUI_MapToMapBus_GotOff"))
+	finish(p, false, "")
+end
+
 local function tick()
 	local p = trip.player
 	trip.t = trip.t + 1
-	if trip.phase == "landed" then
+	if trip.phase == "wait" then
+		if trip.t % 30 == 1 then showWait() end
+		-- The server sends the bus off; if that never comes, give up a minute late (refunded).
+		if (nowMs() or 0) > (trip.leaveAt or 0) + (tonumber(M.option("DepartGiveUpSeconds", 60)) or 60) * 1000 then
+			return finish(p, false, "IGUI_MapToMapBus_AddFailed")
+		end
+	elseif trip.phase == "landed" then
 		trip.calmed = trip.calmed or {}
 		if trip.t % 10 == 0 then calm(p) end
 		if not MapToMapBusJava.screenUp() or trip.t > 60 * 60 * 6 then
@@ -274,7 +338,7 @@ local function tick()
 		end
 	elseif trip.phase == "teleport" then
 		moveTo(p, trip.stop.x + 0.5, trip.stop.y + 0.5, trip.stop.z)
-		trip.phase, trip.t, trip.arriveUntil = "arrive", 0, (nowMs() or 0) + 15000
+		trip.phase, trip.t, trip.arriveUntil = "arrive", 0, (nowMs() or 0) + (tonumber(M.option("LandingWaitSeconds", 15)) or 15) * 1000
 	elseif trip.phase == "arrive" then
 		local sq = landing(trip.stop.x, trip.stop.y, trip.stop.z)
 		-- Up to 15 s of real time for the ground to stream in (a server's teleport can take a while).
@@ -284,8 +348,16 @@ local function tick()
 			-- Behind the ride screen, wait for the stop's booth (and its bus, if
 			-- one is due) to be put up, so they are there when it lifts.
 			sendClientCommand(p, M.MOD_ID, "arriving", { stop = trip.stop.id, playerNum = p:getPlayerNum() })
-			-- A server streams a never-visited stop in slowly: hold the screen up to 15 s there.
-			trip.phase, trip.t, trip.settleUntil = "settle", 0, (nowMs() or 0) + (isClient() and 15000 or 3500)
+			-- The rider is there, hidden and safe behind the ride screen, from the
+			-- start of the ride. Wait for the stop's booth and bus for as long as
+			-- the screen is up anyway (the whole shortest ride), and up to 30 s
+			-- past it (a server streams a never-visited stop in slowly), so both
+			-- are in place when the screen lifts.
+			local now = nowMs() or 0
+			local rideEnd = (trip.boardAt or now) + (tonumber(M.option("MinRideSeconds", 60)) or 60) * 1000
+			trip.phase, trip.t = "settle", 0
+			local hold = (tonumber(M.option("StopHoldSeconds", 30)) or 30) * 1000
+			trip.settleUntil = math.max(now + math.min(hold, isClient() and 15000 or 3500), rideEnd + hold)
 			if trip.java and MapToMapBusJava.rideNote then
 				pcall(MapToMapBusJava.rideNote, getText("IGUI_MapToMapBus_Securing", trip.stop.name))
 			end
@@ -296,8 +368,8 @@ local function tick()
 		if trip.t % 10 == 0 then calm(p) end
 		local booths = M.option("Booths", true) ~= false
 		local ready = (not booths or stop.booth) and (not stop.booth or not M.busDue(stop) or M.busInBay(stop))
-		-- At most 3.5 s of real time (frames can be slow just after a load);
-		-- a stop that can't have a booth doesn't hold the rider long.
+		-- Until settleUntil (the ride's shortest time plus a little): a stop that
+		-- can't have a booth doesn't hold the rider past that.
 		local now = nowMs()
 		if ready or not now or now >= trip.settleUntil then
 			if trip.java and MapToMapBusJava.rideNote then pcall(MapToMapBusJava.rideNote, "") end
@@ -313,12 +385,14 @@ local function tick()
 end
 
 -- While the ride screen is up, W/S or the up/down arrows steer its bus.
+-- Single player only: on a server riders share a bus, so nobody takes the wheel.
 local function keyDown(k)
 	local ok, down = pcall(isKeyDown, k)
 	return ok and down
 end
 
 local function steerKeys()
+	if isClient() then return end
 	if not (trip and trip.java and MapToMapBusJava.rideSteer and Keyboard) then return end
 	local dir = 0
 	if keyDown(Keyboard.KEY_W) or keyDown(Keyboard.KEY_UP) then dir = dir - 1 end
@@ -349,7 +423,7 @@ onTick = function()
 	end
 end
 
-local function depart(player, stop, line, from, ticket)
+local function depart(player, stop, line, from, ticket, leaveIn)
 	if trip then
 		-- Already riding (the office refuses a second ticket, but be safe): give it back.
 		return sendClientCommand(player, M.MOD_ID, "refund", { ticket = ticket, playerNum = player:getPlayerNum() })
@@ -360,8 +434,9 @@ local function depart(player, stop, line, from, ticket)
 		sendClientCommand(player, M.MOD_ID, "refund", { ticket = ticket, playerNum = player:getPlayerNum() })
 		return HaloTextHelper.addBadText(player, getText("IGUI_MapToMapBus_NeedJava"))
 	end
-	trip = { player = player, stop = stop, line = line, phase = "board", t = 0, java = java, mount = not loaded,
-		hours = M.tripHours(from, stop), ticket = ticket }
+	trip = { player = player, stop = stop, line = line, phase = leaveIn and "wait" or "board", t = 0, java = java,
+		mount = not loaded, hours = M.tripHours(from, stop), ticket = ticket,
+		leaveAt = leaveIn and (nowMs() or 0) + leaveIn * 1000 }
 	protect(player, true)
 	-- From here the ride's own tick ends it, whatever happens below.
 	Events.OnTick.Add(onTick)
@@ -377,10 +452,18 @@ local function depart(player, stop, line, from, ticket)
 		-- vanilla Kentucky is one map called "Muldraugh, KY".
 		local fromName = from and from.name or ""
 		MapToMapBusJava.rideBegin(line.id, line.name, line.motto or "", fromName, stop.name,
-			stop.name, getGameTime():getTimeOfDay(), trip.hours, tonumber(M.option("MinRideSeconds", 30)) or 30)
+			stop.name, getGameTime():getTimeOfDay(), trip.hours, tonumber(M.option("MinRideSeconds", 60)) or 60)
 		-- Between maps the ride screen's road leaves town and crosses country; within one it stays in town.
+		if MapToMapBusJava.rideMiles then
+			pcall(MapToMapBusJava.rideMiles, M.rideKm(from, stop) * M.MILES_PER_KM)
+		end
 		if MapToMapBusJava.rideCrossMap then
 			MapToMapBusJava.rideCrossMap(from ~= nil and from.map ~= stop.map)
+		end
+		-- Waiting for passengers: the bus stands at the stop until it leaves.
+		if leaveIn and MapToMapBusJava.rideHold then
+			MapToMapBusJava.rideHold(true)
+			showWait()
 		end
 		if trip.mount then
 			local dirs = table.concat(M.worldDirs(stop.map), ";")
@@ -389,10 +472,12 @@ local function depart(player, stop, line, from, ticket)
 			if err ~= "" then return finish(player, false, err) end
 		end
 	else
-		local overlay = Ride:new(getText("IGUI_MapToMapBus_Riding", line.name, stop.name))
+		trip.rideText = getText("IGUI_MapToMapBus_Riding", line.name, stop.name)
+		local overlay = Ride:new(trip.rideText)
 		overlay:initialise()
 		overlay:addToUIManager()
 		trip.overlay = overlay
+		if leaveIn then showWait() end
 	end
 end
 
@@ -401,10 +486,24 @@ local function onServerCommand(module, command, args)
 	-- Split-screen: the reply names which local player bought the ticket.
 	local player = args and args.playerNum and getSpecificPlayer(args.playerNum) or getPlayer()
 	if not player then return end
-	if command == "depart" then
+	if command == "departures" then
+		-- What is waiting for passengers where (for the stop menu).
+		M.waiting = {}
+		local now = nowMs() or 0
+		for _, d in ipairs(type(args.list) == "table" and args.list or {}) do
+			M.waiting[tostring(d.stop) .. "|" .. tostring(d.line)] = { leaveAt = now + (tonumber(d.leaveIn) or 0) * 1000,
+				aboard = tonumber(d.aboard) or 0 }
+		end
+		return
+	end
+	if command == "depart" and trip and trip.phase == "wait" and trip.ticket == args.ticket then
+		return pullAway()   -- the bus we sit in leaves
+	end
+	if command == "depart" or command == "boarding" then
 		local stop, line = M.stops[args.to], M.lines[args.line]
 		if stop and line then
-			depart(player, stop, line, M.stops[args.from], args.ticket)
+			depart(player, stop, line, M.stops[args.from], args.ticket,
+				command == "boarding" and math.max(1, tonumber(args.leaveIn) or 1) or nil)
 		else
 			print("[MapToMapBus] ticket " .. tostring(args.ticket) .. " for an unknown stop or line ("
 				.. tostring(args.to) .. ", " .. tostring(args.line) .. "): refunded")
@@ -437,10 +536,9 @@ local function rideDetails(from, to, line, fare)
 	if line.motto and line.motto ~= "" then table.insert(out, line.motto) end
 	table.insert(out, getText("IGUI_MapToMapBus_Route_" .. (line.kind or "any")))
 	table.insert(out, getText("IGUI_MapToMapBus_Fare", fare))
+	-- Miles only: on a server the clock doesn't move for a ride, so hours would mislead.
+	table.insert(out, getText("IGUI_MapToMapBus_Trip", string.format("%.0f", M.rideKm(from, to) * M.MILES_PER_KM)))
 	local hours = M.tripHours(from, to)
-	local km = M.distanceKm(from, to)
-	table.insert(out, km and getText("IGUI_MapToMapBus_Trip", string.format("%.0f", km * M.MILES_PER_KM), string.format("%.1f", hours))
-		or getText("IGUI_MapToMapBus_TripHours", string.format("%.1f", hours)))
 	if M.option("AdvanceClock", true) == false or isClient() then
 		table.insert(out, getText("IGUI_MapToMapBus_NoClock"))
 	else
@@ -452,7 +550,7 @@ local function rideDetails(from, to, line, fare)
 		elseif days > 1 then when = when .. getText("IGUI_MapToMapBus_LaterDay", days) end
 		table.insert(out, getText("IGUI_MapToMapBus_ArrivesAt", when))
 	end
-	local grace = tonumber(M.option("ArrivalGraceSeconds", 15)) or 15
+	local grace = tonumber(M.option("ArrivalGraceSeconds", 10)) or 10
 	if grace > 0 then table.insert(out, getText("IGUI_MapToMapBus_GraceNote", grace)) end
 	local parts = {}
 	for _, s in ipairs(out) do if s then table.insert(parts, s) end end
@@ -497,10 +595,18 @@ local function fillMenu(playerNum, context, stop)
 		if line and M.lineEnabled(lineId) then
 			any = true
 			local dests = M.destinations(stop, lineId)
+			local waiting = M.waiting and M.waiting[stop.id .. "|" .. lineId]
+			if waiting and (nowMs() or 0) > waiting.leaveAt + 5000 then waiting = nil end
+			if waiting and #dests > 0 then
+				local left = math.max(0, math.ceil((waiting.leaveAt - (nowMs() or 0)) / 1000))
+				local o = sub:addOption(getText("IGUI_MapToMapBus_Leaves", line.name,
+					string.format("%d:%02d", math.floor(left / 60), left % 60), waiting.aboard))
+				o.notAvailable = true
+			end
 			if #dests == 0 then
 				local o = sub:addOption(getText("IGUI_MapToMapBus_NoDest", line.name))
 				o.notAvailable = true
-			elseif M.isBoarding(lineId) then
+			elseif M.isBoarding(lineId) or waiting then
 				local maps = M.loadedMaps()
 				for _, dest in ipairs(dests) do
 					-- Fares go by distance: each ride its own price, in the menu as well.
@@ -621,6 +727,7 @@ Events.OnKeyPressed.Add(function(key)
 	local ok, isInteract = pcall(function() return getCore():isKey(KeybindId.INTERACT, key) end)
 	if not ok then isInteract = key == getCore():getKey("Interact") end
 	if not isInteract then return end
+	if trip and trip.phase == "wait" then return getOff() end
 	for i = 0, getNumActivePlayers() - 1 do
 		local p = getSpecificPlayer(i)
 		if p and not p:isDead() and not p:getVehicle() and not trip then

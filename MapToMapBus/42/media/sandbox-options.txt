@@ -8,6 +8,10 @@ option MapToMapBus.IntervalDays = {
 	type = integer, min = 1, max = 90, default = 7, page = MapToMapBus, translation = MapToMapBus_IntervalDays,
 }
 
+option MapToMapBus.LinkIntervalDays = {
+	type = integer, min = 1, max = 90, default = 1, page = MapToMapBus, translation = MapToMapBus_LinkIntervalDays,
+}
+
 option MapToMapBus.FirstDay = {
 	type = integer, min = 0, max = 365, default = 1, page = MapToMapBus, translation = MapToMapBus_FirstDay,
 }
@@ -121,19 +125,75 @@ option MapToMapBus.BusSpeedMph = {
 }
 
 option MapToMapBus.MinRideSeconds = {
-	type = integer, min = 0, max = 300, default = 30, page = MapToMapBus, translation = MapToMapBus_MinRideSeconds,
+	type = integer, min = 0, max = 300, default = 60, page = MapToMapBus, translation = MapToMapBus_MinRideSeconds,
 }
 
 option MapToMapBus.ArrivalGraceSeconds = {
-	type = integer, min = 0, max = 60, default = 15, page = MapToMapBus, translation = MapToMapBus_ArrivalGraceSeconds,
+	type = integer, min = 0, max = 60, default = 10, page = MapToMapBus, translation = MapToMapBus_ArrivalGraceSeconds,
 }
 
 option MapToMapBus.GraceCalmRadius = {
 	type = integer, min = 0, max = 60, default = 18, page = MapToMapBus, translation = MapToMapBus_GraceCalmRadius,
 }
 
+option MapToMapBus.BoardingWaitSeconds = {
+	type = integer, min = 0, max = 600, default = 120, page = MapToMapBus, translation = MapToMapBus_BoardingWaitSeconds,
+}
+
 option MapToMapBus.ArrivalClearRadius = {
 	type = integer, min = 0, max = 30, default = 8, page = MapToMapBus, translation = MapToMapBus_ArrivalClearRadius,
+}
+
+option MapToMapBus.StopHoldSeconds = {
+	type = integer, min = 0, max = 600, default = 30, page = MapToMapBus, translation = MapToMapBus_StopHoldSeconds,
+}
+
+option MapToMapBus.StopReadySeconds = {
+	type = integer, min = 10, max = 1800, default = 180, page = MapToMapBus, translation = MapToMapBus_StopReadySeconds,
+}
+
+option MapToMapBus.StopLoadSeconds = {
+	type = integer, min = 5, max = 600, default = 60, page = MapToMapBus, translation = MapToMapBus_StopLoadSeconds,
+}
+
+option MapToMapBus.LandingWaitSeconds = {
+	type = integer, min = 1, max = 120, default = 15, page = MapToMapBus, translation = MapToMapBus_LandingWaitSeconds,
+}
+
+option MapToMapBus.StepOffClearSeconds = {
+	type = integer, min = 0, max = 120, default = 10, page = MapToMapBus, translation = MapToMapBus_StepOffClearSeconds,
+}
+
+option MapToMapBus.DepartGiveUpSeconds = {
+	type = integer, min = 10, max = 600, default = 60, page = MapToMapBus, translation = MapToMapBus_DepartGiveUpSeconds,
+}
+
+option MapToMapBus.TicketMinutes = {
+	type = integer, min = 1, max = 240, default = 30, page = MapToMapBus, translation = MapToMapBus_TicketMinutes,
+}
+
+option MapToMapBus.CalmMax = {
+	type = integer, min = 0, max = 5000, default = 400, page = MapToMapBus, translation = MapToMapBus_CalmMax,
+}
+
+option MapToMapBus.StopTendTiles = {
+	type = integer, min = 20, max = 300, default = 70, page = MapToMapBus, translation = MapToMapBus_StopTendTiles,
+}
+
+option MapToMapBus.TollHungerPerHour = {
+	type = double, min = 0.0, max = 1.0, default = 0.015, page = MapToMapBus, translation = MapToMapBus_TollHungerPerHour,
+}
+
+option MapToMapBus.TollThirstPerHour = {
+	type = double, min = 0.0, max = 1.0, default = 0.025, page = MapToMapBus, translation = MapToMapBus_TollThirstPerHour,
+}
+
+option MapToMapBus.TollFatiguePerHour = {
+	type = double, min = 0.0, max = 1.0, default = 0.02, page = MapToMapBus, translation = MapToMapBus_TollFatiguePerHour,
+}
+
+option MapToMapBus.TollBoredomPerHour = {
+	type = double, min = 0.0, max = 50.0, default = 1.5, page = MapToMapBus, translation = MapToMapBus_TollBoredomPerHour,
 }
 
 option MapToMapBus.StopHours = {

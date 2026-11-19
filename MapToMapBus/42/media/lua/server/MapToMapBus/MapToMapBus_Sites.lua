@@ -27,7 +27,8 @@ local function searches()
 	local far = math.min(math.max(8, tonumber(M.option("BoothSearchTiles", 40)) or 40), loadedReach())
 	return far > 24 and { 24, far } or { far }
 end
-local NEAR = 70        -- a player this close loads the stop's ground
+-- A player this close: the timetable tends the stop (sandbox StopTendTiles).
+local function near() return tonumber(M.option("StopTendTiles", 70)) or 70 end
 
 local function logOnce(stop, key, text)
 	stop.logged = stop.logged or {}
@@ -322,11 +323,28 @@ local function horn(sq)
 	if isServer() then
 		sendServerCommand(M.MOD_ID, "horn", { x = sq:getX(), y = sq:getY(), z = sq:getZ() })
 	else
-		pcall(function() getSoundManager():PlayWorldSound("VehicleHornVan", sq, 0, 40, 1.0, false) end)
+		M.honk(sq:getX(), sq:getY(), sq:getZ())
 	end
 	-- A horn carries: the dead hear it too (sandbox Horn draws zombies, in tiles).
 	local r = tonumber(M.option("HornZombieRadius", 30)) or 30
 	if r > 0 then pcall(function() addSound(nil, sq:getX(), sq:getY(), sq:getZ(), r, r) end) end
+end
+
+-- The bus honks that it has arrived as a rider's ride screen lifts: beep beep
+-- from its bay (or the stop, if it isn't in), and the dead hear it. The
+-- rider's arrival grace is their head start.
+local findBusFn   -- set once findBus is defined below
+function M.arrivalHorn(stopId)
+	local stop = M.stops[stopId]
+	if not stop then return end
+	local sq
+	local v = findBusFn and findBusFn(stopId)
+	if v then pcall(function() sq = v:getSquare() end) end
+	if not sq then
+		local b = stop.booth
+		sq = getCell():getGridSquare((b and b.x) or stop.x, (b and b.y) or stop.y, stop.z or 0)
+	end
+	if sq then horn(sq) end
 end
 
 -- The parked bus: a vehicle (Base.M2M_Bus, a prop with no seats, engine,
@@ -364,6 +382,7 @@ local function findBus(stopId)
 		end
 	end
 end
+findBusFn = findBus   -- for M.arrivalHorn, defined above it
 
 local function removeBus(v)
 	if not v then return end
@@ -436,7 +455,7 @@ local function updateBus(stop, minute, clearBay)
 	local L = M.LAYOUT[b.f]
 	local data = M.siteData()
 	local parked = data.buses[stop.id]
-	local due = M.busDue(stop)
+	local due = (M.departingLine and M.departingLine(stop.id)) or M.busDue(stop)
 	local cell = getCell()
 	local bx, by = b.x + L.bus[1], b.y + L.bus[2]
 	local bay = M.busTiles(due or "SlowHound", L.busFacing)
@@ -501,7 +520,8 @@ end
 local function nearPlayer(stop)
 	local players = isServer() and getOnlinePlayers() or nil
 	local function close(p)
-		return p and p:getZ() == (stop.z or 0) and math.abs(p:getX() - stop.x) < NEAR and math.abs(p:getY() - stop.y) < NEAR
+		local r = near()
+		return p and p:getZ() == (stop.z or 0) and math.abs(p:getX() - stop.x) < r and math.abs(p:getY() - stop.y) < r
 	end
 	if players then
 		for i = 0, players:size() - 1 do if close(players:get(i)) then return true end end
@@ -509,6 +529,21 @@ local function nearPlayer(stop)
 	end
 	for i = 0, getNumActivePlayers() - 1 do if close(getSpecificPlayer(i)) then return true end end
 	return false
+end
+
+-- Is the stop's ground in (its spot's and its booth spot's squares loaded)?
+-- Then its booth and bus can go in with nobody near yet: at a server's start
+-- for the stop players spawn at, and before an arriving rider's game shows
+-- them there. Waiting for a player to be seen near would put both in after the
+-- player had already loaded in.
+local function groundIn(stop)
+	local cell = getCell()
+	if not cell then return false end
+	local z = stop.z or 0
+	if not cell:getGridSquare(stop.x0 or stop.x, stop.y0 or stop.y, z) then return false end
+	local b = stop.booth or stop.boothAt
+	if b and b.x and b.y and not cell:getGridSquare(b.x, b.y, z) then return false end
+	return true
 end
 
 local function updateStop(stop, minute, clearBay)
@@ -537,8 +572,8 @@ Events.EveryOneMinute.Add(update)
 
 -- A stop whose ground just loaded, or a rider about to arrive: it is looked at
 -- several times a second (not once a game minute) until its booth stands and
--- its bus, if one is due, is in. Gives up after 20 s (60 s for an arrival,
--- whose bus bay is cleared of zombies rather than waited on).
+-- its bus, if one is due, is in. Gives up after 60 s (a ride's destination: the
+-- whole ride; an arrival's bus bay is cleared of zombies rather than waited on).
 -- (PZ's Lua has no next(): a count says whether any stop is hurried.)
 local hurried, hurriedCount = {}, 0
 local arriving = {}
@@ -549,9 +584,13 @@ local function nowMs()
 	return ok and ms or 0
 end
 
-function M.hurryStop(id, forArrival)
+-- forMs: how long to keep at it (default 60 s). A ride's destination is hurried
+-- from the moment the bus leaves, for the whole ride and its loading (sandbox StopReadySeconds),
+-- so its booth and bus are in before the ride screen lifts.
+function M.rideHurryMs() return (tonumber(M.option("StopReadySeconds", 180)) or 180) * 1000 end
+function M.hurryStop(id, forArrival, forMs)
 	if not M.stops[id] then return end
-	local untilMs = nowMs() + (forArrival and 60000 or 20000)
+	local untilMs = nowMs() + (forMs or (tonumber(M.option("StopLoadSeconds", 60)) or 60) * 1000)
 	if not hurried[id] then hurriedCount = hurriedCount + 1
 	elseif hurried[id] > untilMs then untilMs = hurried[id] end
 	hurried[id] = untilMs
@@ -619,7 +658,7 @@ Events.OnTick.Add(function()
 			local stop = M.stops[id]
 			if not stop or now > untilMs then
 				hurried[id], hurriedCount, arriving[id] = nil, hurriedCount - 1, nil
-			elseif M.stopLoaded(stop, maps) and nearPlayer(stop) then
+			elseif M.stopLoaded(stop, maps) and (groundIn(stop) or nearPlayer(stop)) then
 				updateStop(stop, false, arriving[id])
 				local done = stop.noBooth or M.option("Booths", true) == false
 					or (stop.booth and (not M.busDue(stop) or findBus(id)))

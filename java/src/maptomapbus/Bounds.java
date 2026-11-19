@@ -1,6 +1,5 @@
 package maptomapbus;
 
-import java.io.File;
 import java.util.List;
 
 /**
@@ -50,19 +49,11 @@ public final class Bounds {
         List<?> maps = (List<?>) Game.call(groups, "getAllMapsInOrder", new Class<?>[0]);
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
         for (Object m : maps) {
-            File dir = Game.mapFolder(String.valueOf(m));
-            String[] names = dir == null ? null : dir.list();
-            if (names == null) continue;
-            for (String n : names) {
-                if (!n.endsWith(".lotheader")) continue;
-                String[] xy = n.substring(0, n.length() - 10).split("_");
-                if (xy.length != 2) continue;
-                try {
-                    int x = Integer.parseInt(xy[0].trim()), y = Integer.parseInt(xy[1].trim());
-                    minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
-                } catch (NumberFormatException ignored) {
-                    // not a cell file
-                }
+            String dir = String.valueOf(m);
+            int[] s = Relocate.shiftOf(dir);   // where the map sits in this world
+            for (int[] c : Relocate.cellsOf(dir)) {
+                int x = c[0] + s[0], y = c[1] + s[1];
+                minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
             }
         }
         if (minX > maxX) return null;

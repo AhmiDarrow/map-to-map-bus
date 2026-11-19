@@ -61,7 +61,7 @@ public final class ZoneImport {
                 boolean live = LiveMount.committing;
                 Log.info("no saved zones on " + dir + "; importing them from its objects.lua");
                 long t0 = System.currentTimeMillis();
-                List<ZoneFile.Rec> recs = ZoneFile.take(dir, Game.directoryString("media/maps/" + dir + "/"));
+                List<ZoneFile.Rec> recs = Relocate.shiftRecs(dir, ZoneFile.take(dir, Game.directoryString("media/maps/" + dir + "/")));
                 long read = System.currentTimeMillis() - t0;
                 if (recs != null) {
                     try {
@@ -192,7 +192,7 @@ public final class ZoneImport {
         try {
             java.io.File f = new java.io.File(folder, "roomtones.lua");
             if (f.isFile()) {
-                for (ZoneFile.Rec v : ZoneFile.read(f, "objects")) {
+                for (ZoneFile.Rec v : Relocate.shiftRecs(dir, ZoneFile.read(f, "objects"))) {
                     if (!"RoomTone".equals(v.type) || v.properties == null) continue;
                     regRoomTone.invoke(world, v.name, v.type, v.x, v.y, v.z, v.w, v.h, tables.of(v.properties));
                     n++;
@@ -204,7 +204,7 @@ public final class ZoneImport {
         try {
             java.io.File f = new java.io.File(folder, "spawnOrigins.lua");
             if (f.isFile()) {
-                for (ZoneFile.Rec v : ZoneFile.read(f, "objects")) {
+                for (ZoneFile.Rec v : Relocate.shiftRecs(dir, ZoneFile.read(f, "objects"))) {
                     if (!"SpawnOrigin".equals(v.type)) continue;
                     regSpawnOrigin.invoke(world, v.x, v.y, v.w, v.h, tables.of(v.properties));
                     n++;

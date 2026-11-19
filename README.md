@@ -11,7 +11,7 @@ A Project Zomboid Build 42 mod (id `MapToMapBus`) that runs scheduled buses betw
 1. Every town's bus stop gets a **booth**: a ticket kiosk and shelter, on the roadside.
 2. Each of the four **lines** calls on its own day of the week, and its bus waits beside the booth from dawn to dusk, time enough to get across town to it. All of it is sandbox options.
 3. Right-click the booth or the bus, read the **timetable**, pick a ride and pay the fare.
-4. The **ride screen** plays for at least 30 seconds while the destination loads. You step off at the other booth; the clock has moved on by the trip's length; and for 15 seconds (Arrival grace) the dead haven't noticed you yet.
+4. The **ride screen** plays for at least 60 seconds while the destination loads. You step off at the other booth; the clock has moved on by the trip's length; and the bus honks that it's in, which draws the dead: for 10 seconds (Arrival grace) they haven't noticed you yet.
 
 ## The booth and the bus
 
@@ -62,13 +62,14 @@ Right-click the booth or the bus, or press the interact key beside it: **Bus sto
 
 ### The ride
 
-The ride screen stays up for at least 30 seconds, however fast the map loads. A pixel bus drives a Kentucky road, dodging zombies and running some over. The sky starts at the hour you left and time-lapses through the trip, and a progress bar follows the map loading. While it's up, the rider is a ghost and can't be hurt.
+The ride screen stays up for at least 60 seconds, however fast the map loads. A pixel bus drives a Kentucky road, dodging zombies and running some over. The sky starts at the hour you left and time-lapses through the trip, and a progress bar follows the map loading. While it's up, the rider is a ghost and can't be hurt. Their body waits too, from boarding until they're off the bus: wounds don't bleed or heal and infection doesn't grow, so a bleeding rider arrives bleeding, not dead (or healed).
 
 On arrival:
 - **Where you land:** on the booth's kerb at the destination.
 - **The clock:** it moves forward by the trip. That's the real distance between the towns at 45 mph, plus half an hour at stops.
 - **You:** you take the hunger, thirst, tiredness and boredom of those hours.
-- **Arrival grace:** for 15 seconds zombies don't notice you and nothing can hurt you. Zombies right at the stop (within 8 tiles) are cleared away in the first 10 seconds, as if the bus scattered them, and the rest within 18 tiles stand idle, so even a crowded city stop can't pin you. A bus parked for your arrival doesn't sound its horn. All of it is options.
+- **Sharing the bus (servers):** when other players are online, a paid bus waits 2 minutes at the stop for more passengers. You sit aboard behind the ride screen, the bus standing at the stop and a countdown showing, safe from everything; press Interact to get off and get your fare back. If the last rider gets off (or leaves the game), the countdown is off and the bus simply carries on its normal day at the stop. Others see "leaves in 1:30 (1 aboard)" in the stop menu and can still get on, even after the line's window closes. Everyone aboard leaves together, each for their own stop. Alone on the server it leaves at once. An option.
+- **Arrival grace:** the bus honks that it has arrived, which draws zombies; for 10 seconds they don't notice you and nothing can hurt you. Zombies right at the stop (within 8 tiles) are cleared away in the first 10 seconds, as if the bus scattered them, and the rest within 18 tiles stand idle, so even a crowded city stop can't pin you. A bus parked for your arrival doesn't sound its horn. All of it is options.
 
 ## Stops
 
@@ -107,6 +108,7 @@ Without stops of its own, a map gets one at each of its spawn regions: the towns
 - **The hub:** the town with the most spawn points.
 - **Local lines:** the other towns take the two local lines in turn.
 - **The Megabust link:** the biggest of the other towns.
+- **Which maps:** every map folder in the save (a server's `Map=` line) and every installed, enabled map. A folder that only holds towns and borrows another folder's ground (its `map.info` says `lots=`) belongs to that folder's map, as vanilla Kentucky's town folders and Real USA's towns do. Nothing is matched by map name. The server log says how many stops each map got.
 - **No spawn data:** one stop at the `map.info` centre.
 
 **Stops for every map** turns this off.
@@ -118,7 +120,8 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Option | Key | Default (range) | What it does |
 | --- | --- | --- | --- |
 | Buses running | `Enabled` | on | Off, no bus calls at any stop. |
-| Days between buses | `IntervalDays` | 7 (1–90) | Each line calls once every this many days. 7 is once a week. |
+| Days between buses | `IntervalDays` | 7 (1–90) | Each line within a map calls once every this many days. 7 is once a week. |
+| Days between map-to-map buses | `LinkIntervalDays` | 1 (1–90) | The buses between maps (the express and the cheap links) call once every this many days. 1 is daily, so there's always a way back. |
 | First bus day | `FirstDay` | 1 (0–365) | Day of the first bus, counted in calendar days. Day 0 is the date the game starts. |
 | Bus waits dawn to dusk | `DawnToDusk` | on | On, the bus pulls in at dawn and leaves at dusk (they move with the seasons), so there is time to get across a town to the stop. Off, it uses Arrival hour and Hours at the stop. |
 | Arrival hour | `ArrivalHour` | 6 (0–23) | Hour of the day (0-23) the bus pulls in, when Bus waits dawn to dusk is off. |
@@ -147,10 +150,24 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Trailwaze: fare per mile | `TrailwazeFarePerMile` | 0.40 (0–16) | Added to the Trailwaze base fare for every mile of the ride (the real distance, or the ride length at the bus speed for stops that don't say where they are). Rounded to whole fare items. |
 | Stops for every map | `AutoStops` | on | A map with no bus stops of its own gets one at each of its spawn locations (the towns the new-game screen offers), or one at its centre if it has none. |
 | Bus speed (mph) | `BusSpeedMph` | 45 (6–125) | Driving speed. A ride takes the distance between stops at this speed, plus Time at stops, and the clock moves forward by that much. |
-| Shortest ride (seconds) | `MinRideSeconds` | 30 (0–300) | The ride screen stays up at least this long, however fast the new map loads. |
-| Arrival grace (seconds) | `ArrivalGraceSeconds` | 15 (0–60) | After a ride, for this long zombies don't notice the rider, nothing can hurt them, and zombies close by let go and stand idle, so the rider can walk away from the stop. 0 turns it off. |
+| Shortest ride (seconds) | `MinRideSeconds` | 60 (0–300) | The ride screen stays up at least this long, however fast the new map loads. |
+| Arrival grace (seconds) | `ArrivalGraceSeconds` | 10 (0–60) | After a ride, for this long zombies don't notice the rider, nothing can hurt them, and zombies close by let go and stand idle, so the rider can walk away from the stop. 0 turns it off. |
 | Grace: calm zombies within (tiles) | `GraceCalmRadius` | 18 (0–60) | During the arrival grace, zombies this close to the rider drop their target and stand idle until it ends. 0 calms none. |
+| Boarding wait (seconds) | `BoardingWaitSeconds` | 120 (0–600) | On a server with other players online, a bus a rider has paid for waits this long at the stop for others to get on; the riders aboard are safe and can get off for a refund until it leaves. Alone on the server, or in single player, it leaves at once. 0 never waits. |
 | Arrival: clear zombies within (tiles) | `ArrivalClearRadius` | 8 (0–30) | For the first 10 seconds after a rider steps off, zombies this close to them are taken away (scattered by the bus), so a crowded stop can't pin them. 0 clears none. |
+| Longest wait for the stop (seconds) | `StopHoldSeconds` | 30 (0–600) | After the shortest ride, the ride screen holds up to this much longer while the destination's booth and bus are put in. Then it lifts anyway. |
+| Server works on a destination (seconds) | `StopReadySeconds` | 180 (10–1800) | From the bus leaving, the server keeps putting the destination's booth and bus in for up to this long, as its ground loads. |
+| Booth after ground loads (seconds) | `StopLoadSeconds` | 60 (5–600) | When a stop's ground loads, its booth and bus are put in within this long, with nobody needed near. |
+| Wait for a landing spot (seconds) | `LandingWaitSeconds` | 15 (1–120) | After the rider is moved to the destination, how long to wait for open ground to stand on before landing them anyway. |
+| Bay kept clear after stepping off (seconds) | `StepOffClearSeconds` | 10 (0–120) | After the rider steps off, zombies are kept out of the bus bay around them this long. |
+| Give up a departure (seconds) | `DepartGiveUpSeconds` | 60 (10–600) | A rider waiting for a shared bus that never leaves is refunded this long after its departure time. |
+| Ticket lasts (minutes) | `TicketMinutes` | 30 (1–240) | An open ticket lapses after this long; a rider who dropped mid-ride is settled then. |
+| Most zombies calmed per rider | `CalmMax` | 400 (0–5000) | During a ride and the arrival grace, at most this many zombies round one rider are calmed. |
+| Stops tended within (tiles) | `StopTendTiles` | 70 (20–300) | The timetable puts up booths and parks buses at stops within this many tiles of a player. |
+| Ride toll: hunger an hour | `TollHungerPerHour` | 0.015 (0–1) | Hunger added for each hour on the bus (scaled by Ride toll). 0.015 is an ordinary day's rate. |
+| Ride toll: thirst an hour | `TollThirstPerHour` | 0.025 (0–1) | Thirst added for each hour on the bus (scaled by Ride toll). 0.025 is an ordinary day's rate. |
+| Ride toll: tiredness an hour | `TollFatiguePerHour` | 0.02 (0–1) | Tiredness added for each hour on the bus (scaled by Ride toll). 0.02 is an ordinary day's rate. |
+| Ride toll: boredom an hour | `TollBoredomPerHour` | 1.5 (0–50) | Boredom added for each hour on the bus (scaled by Ride toll). 1.5 is an ordinary day's rate. |
 | Time at stops (hours) | `StopHours` | 0.5 (0–12) | Added to every trip's driving time (distance at the bus speed) for stops along the way. |
 | Rides take time | `AdvanceClock` | on | On, the clock moves forward by the trip's length when you arrive (single player only: on a server the clock is shared, so it doesn't move for one rider). Off, you arrive at the hour you left. |
 | Ride toll (percent of a day's rate) | `RideToll` | 100 (0–300) | How much hunger, thirst, tiredness and boredom the hours on the bus cost you, also on a server where the clock doesn't move. 100 is an ordinary day's rate, 0 none. |
@@ -173,9 +190,21 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 - **What a modified client can't do:** move a rider anywhere but their ticket's stop (at most three moves, at the stop's own level), keep god or ghost mode after the ticket is closed or lapsed, get a refund after arriving, open a second ticket, or flood the server (excess commands are ignored and logged once a minute).
 - **Logs:** the server prints a `[MapToMapBus]` line for each ticket sold, refused, refunded or used, each booth placed, each bus parked or gone, and each wreck cleared from a bay.
 
+## Maps that would overlap
+
+Many maps sit on the same spot: Real USA covers the whole country, including where Kentucky and Springfield are. Loaded together, the first listed map would hide the others wherever they meet. So the bus mod moves a map that would land on another to free ground nearby, before the world loads. Nothing on disk is copied or changed.
+
+- **What counts as one map:** a folder plus every folder linked to it by `lots=` in map.info (town folders that stand on a map's ground, add-ons that patch it). These are moved together, and overlaps inside one are left as their author made them.
+- **Which one moves:** the map list's order decides (a server's `Map=` line). Maps listed first keep their place; a later one that would overlap moves by whole cells to the nearest free ground, with a cell of space around it. List the maps whose own scripts use fixed spots first: vanilla Kentucky (its stash and town maps point at fixed places), and any map with a lot of its own scripting.
+- **What moves with it:** its ground and buildings, zones, spawn points and regions, world map, map images, street names, the spawn screen's view, and the bus stops registered for it.
+- **What doesn't:** a map's own scripts that use fixed spots (for example Real USA's places, airstrips and weather), and `WorldGenOverride.lua`. Those mods can ask how far the map moved: `MapToMapBus.shiftOf("Folder Name")` in Lua returns the shift in tiles (0, 0 when it wasn't moved), as does `MapToMapBusJava.shiftX(dir)` / `shiftY(dir)`.
+- **It's fixed for a world:** a server and its players work it out the same way from the map list, so keep the list's order and add new maps at the end. In single player the save keeps where each map went, so maps added later never move the ones already there. A save made before this existed keeps its maps where they were.
+- **Each world its own world map:** with several maps loaded side by side, the world map and mini map are framed to the map you're standing in, and open on you. After a ride to another map they switch: the world map the next time it opens, the mini map within a couple of seconds. A map's place names (its `worldmap-annotations.lua`) move with it, so one map's names never land on another.
+- **The log** says which maps moved and by how much.
+
 ## Good to know
 
-- **Booths and buses appear near players:** a stop's booth is built, and its bus parks, once a player is within 70 tiles of it. Bus news goes out when the bus is due, wherever the players are.
+- **Booths and buses are in before you are:** a stop's booth is built, and its bus parks, as soon as the ground it stands on is loaded. That's when a server starts for the stop players spawn at, and while an arriving rider's ride screen is still up, so both are there when you see the stop. After that, the timetable tends stops within 70 tiles of a player. Bus news goes out when the bus is due, wherever the players are.
 - **A booth clears its ground:** grass and bushes where it stands go, and a wreck the map left in the bus bay is removed. A car anyone has driven or moved stays, and the bus waits for it to leave. Zombies standing in the bay hold a timetabled bus back; for a rider arriving they're taken away, so the bus is in when the ride screen lifts.
 - **The bus waits for its bay:** a car, a zombie or a person standing in the bay keeps the bus from parking until they move.
 - **No booth room:** a stop with no open ground near it has no booth and no parked bus; it is served anywhere within Stop size of its spot.
@@ -183,8 +212,17 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 ## Limits
 
 - **Ride screen lettering:** its pixel font has Latin letters only; other scripts (Cyrillic, Greek, CJK) in a stop or map name show as `?` there. Menus and tooltips use the game's own font.
-- **Overlapping maps:** a map whose cells overlap a loaded map can't be added; the stop says so.
+- **Overlapping maps:** see [Maps that would overlap](#maps-that-would-overlap). If no free ground is found within 2000 cells, the map stays where it is: each cell is then the first listed map's, and a stop standing on another map's ground isn't offered (the log names each one).
 - **The world grid:** it's sized at load to fit every enabled map. This is one-time, and the explored world map is kept. A map enabled after a save was last loaded needs one load of that save before the bus can reach it.
+
+## Self-test (for testing a build)
+
+Put a file named `MapToMapBus_selftest.txt` in the game's `Lua` folder (`Zomboid/Lua`; on a dedicated server, `<cachedir>/Lua`). Once the world is up, the bus mod checks it from the inside and writes each result to the console as `[MapToMapBus] SELFTEST PASS|FAIL ...`, and to `MapToMapBus_selftest_<server|client|sp>.txt` in the same folder, ending with `DONE pass=N fail=M`. Delete the file to turn it off; players never see any of it.
+
+- **Server (or single player):** every map's cells show its own ground inside the world grid; 200 zones of each moved map are where it now is; every stop stands on its own map's ground and is served; each map has stops; the express links every hub; sampled spawn points land on their own map.
+- **Client (or single player), about five seconds in:** the same, plus each moved map's world map data, map image and streets sit where the map now is. On a server, also that client and server put the maps in the same places.
+
+It can't check what needs eyes: the ride screen, menus, the booth and how the world map looks.
 
 ## How fast is it
 
