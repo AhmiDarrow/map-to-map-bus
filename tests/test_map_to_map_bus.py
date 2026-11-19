@@ -526,6 +526,42 @@ def test_ticket_office_resists_a_modified_client():
     check(e("#MOVES") <= 6, "a flood of commands is ignored")
 
 
+def test_safe_only_while_riding():
+    """Protection is for the ride: walking off the stop, or staying safe without arriving, forfeits the ticket."""
+    lua, req = runtime()
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("""LOTS = List({ 'Testville', 'Muldraugh, KY' })
+        isServer = function() return true end
+        NOW = 1000000; getTimestampMs = function() return NOW end
+        SAFE = {}
+        MapToMapBusJava = { serverTeleport = function() return true end,
+            serverProtect = function(p, on) table.insert(SAFE, on) return true end }
+        function rider(money, name)
+            local p = makePlayer(10624, 9885, money)
+            p.md = {}; function p:getModData() return self.md end
+            function p:getUsername() return name end
+            function p:getOnlineID() return 1 end
+            return p
+        end
+        setClock(9, 1, 10); SENT = {}
+        function cmd(P, c, a) a = a or {}; fire('OnClientCommand', 'MapToMapBus', c, P, a) end
+        function ticks(n) for i = 1, n do fire('OnTick') end end
+        A = rider(50, 'walker')
+        cmd(A, 'ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' }); cmd(A, 'protect', { on = true })
+        PAID = 50 - A.money()
+        A.getX = function() return 10624 + 200 end
+        getOnlinePlayers = function() return List({ A }) end
+        ticks(10)""")
+    check(e("SAFE[#SAFE]") is False, "a rider who walks off the stop before the bus is no longer safe")
+    lua.execute("cmd(A, 'refund', { ticket = SENT[#SENT].args.ticket }); NOW = NOW + 3600 * 1000; fire('EveryOneMinute')")
+    check(e("50 - A.money()") == e("PAID"), "and the ticket is forfeit: no refund")
+    lua.execute("""B = rider(50, 'sitter')
+        cmd(B, 'ride', { from = 'ky_muldraugh', to = 'ky_louisville', line = 'SlowHound' }); cmd(B, 'protect', { on = true })
+        NOW = NOW + 20 * 60 * 1000; ticks(10)""")
+    check(e("SAFE[#SAFE]") is False, "staying safe at the stop without ever arriving ends")
+
+
 def test_shared_departure_on_a_server():
     lua, req = runtime()
     load_all(lua, req)

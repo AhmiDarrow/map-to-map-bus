@@ -34,6 +34,11 @@ public final class Api {
         return err.isEmpty() ? LiveMount.start(dirs) : err;
     }
 
+    /** The ride gave up on a mount (timeout or failure): stop its workers and let go of the parsed cells. */
+    public static void mountCancel() {
+        if (!"done".equals(LiveMount.state)) LiveMount.reset();
+    }
+
     /** idle, parsing, parsed, done or error:<why>. */
     public static String mountState() {
         return LiveMount.state;
@@ -273,8 +278,22 @@ public final class Api {
         }
     }
 
+    /** overlap() answers by folder, map list and shift: it lists the folder and asks every loaded map per cell. */
+    private static final java.util.Map<String, String> overlapCache = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** First loaded map folder that shares a cell with dir's lot files, or null. */
     static String overlap(String dir) throws Exception {
+        int[] s = Relocate.shiftOf(dir);
+        String key = dir + "|" + Game.gameMap() + "|" + s[0] + "," + s[1];
+        String hit = overlapCache.get(key);
+        if (hit != null) return hit.isEmpty() ? null : hit;
+        String r = findOverlap(dir);
+        if (overlapCache.size() > 256) overlapCache.clear();
+        overlapCache.put(key, r == null ? "" : r);
+        return r;
+    }
+
+    private static String findOverlap(String dir) throws Exception {
         File folder = Game.mapFolder(dir);
         String[] names = folder == null ? null : folder.list();
         if (names == null) return null;

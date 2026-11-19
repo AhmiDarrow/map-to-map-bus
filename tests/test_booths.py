@@ -94,7 +94,8 @@ end
 function getCell() return CELL end
 STORE = STORE or {}
 ModData = { getOrCreate = function(k) STORE[k] = STORE[k] or {} return STORE[k] end,
-            exists = function(k) return STORE[k] ~= nil end, transmit = function() SENDS = (SENDS or 0) + 1 end }
+            exists = function(k) return STORE[k] ~= nil end, transmit = function() SENDS = (SENDS or 0) + 1 end,
+            add = function(k, d) STORE[k] = d end }
 PLAYER = { getX = function() return 51740 end, getY = function() return 47543 end, getZ = function() return 0 end }
 function getNumActivePlayers() return 1 end
 function getSpecificPlayer() return PLAYER end
@@ -319,6 +320,21 @@ def test_moved_map_stop_stays_on_its_booth():
     h.check(e("MapToMapBus.stops.tv_depot.x") == 51701 and e("MapToMapBus.stops.tv_depot.y") == 48601,
             "the stop stays on its booth's kerb")
     h.check(e("MapToMapBus.stops.tv_depot.y0") == 47543 + 1000, "its registered spot moves with the map")
+
+
+def test_booth_data_only_from_the_server():
+    """Clients can send global mod data: a server never takes booths from one, and a client skips bad records."""
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("fire('OnInitGlobalModData')")
+    x, y = e("MapToMapBus.stops.tv_depot.x"), e("MapToMapBus.stops.tv_depot.y")
+    lua.execute("""isServer = function() return true end
+        fire('OnReceiveGlobalModData', 'MapToMapBus', { booths = { tv_depot = { x = 1, y = 1, z = 7, f = 'S' } }, buses = {} })""")
+    h.check(e("MapToMapBus.stops.tv_depot.x") == x and e("MapToMapBus.stops.tv_depot.y") == y,
+            "a server ignores booths sent by a client")
+    lua.execute("""isServer = function() return false end
+        fire('OnReceiveGlobalModData', 'MapToMapBus', { booths = { tv_depot = { x = 'a', y = 1, z = 0, f = 'Q' } }, buses = {} })""")
+    h.check(e("MapToMapBus.stops.tv_depot.x") == x, "a client skips a malformed booth record instead of failing")
 
 
 def test_registered_spot():

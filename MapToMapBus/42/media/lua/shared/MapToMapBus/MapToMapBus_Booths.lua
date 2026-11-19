@@ -37,11 +37,27 @@ function M.applyBooth(stop, b)
 	end
 end
 
+-- A booth record as the server writes it: whole finite numbers and a known facing.
+local function validBooth(b)
+	if type(b) ~= "table" or not M.LAYOUT[b.f] then return false end
+	for _, k in ipairs({ "x", "y", "z" }) do
+		local v = b[k]
+		if type(v) ~= "number" or v ~= v or v < -1e7 or v > 1e7 or v ~= math.floor(v) then return false end
+	end
+	return true
+end
+M.validBooth = validBooth
+
 function M.applyBooths()
 	if not ModData.exists("MapToMapBus") then return end
 	local booths = M.siteData().booths
+	if type(booths) ~= "table" then return end
 	for id, stop in pairs(M.stops) do
 		local b = booths[id]
+		if b and not validBooth(b) then
+			print("[MapToMapBus] ignoring a malformed booth record for " .. tostring(id))
+			b = nil
+		end
 		if b and (not stop.booth or stop.booth.x ~= b.x or stop.booth.y ~= b.y or stop.booth.f ~= b.f) then
 			M.applyBooth(stop, b)
 		end
@@ -66,10 +82,17 @@ end)
 
 -- On a server the booths live in the server's save; it sends them when they
 -- change, and on request. Keep the copy and move the stops to their kerbs.
+-- Clients can send global mod data too: the server is the only author of
+-- booths, so it never takes them from a client.
 Events.OnReceiveGlobalModData.Add(function(key, data)
 	if key ~= "MapToMapBus" or type(data) ~= "table" then return end
+	if isServer() then
+		print("[MapToMapBus] ignored booth data sent by a client")
+		return
+	end
 	ModData.add(key, data)
-	M.applyBooths()
+	local ok, err = pcall(M.applyBooths)
+	if not ok then print("[MapToMapBus] applying booths from the server: " .. tostring(err)) end
 end)
 
 -- Is this world object part of a booth or a parked bus? Returns the stop.

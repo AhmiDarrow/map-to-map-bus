@@ -63,6 +63,7 @@ public final class ZoneFile {
             } catch (Throwable e) {
                 if (gen != generation) return;
                 results.put(dir, e);
+                if (gen != generation) results.remove(dir, e);
                 Log.info("could not read the zones of " + dir + " in Java (" + e.getMessage() + "); Lua will read them");
             } finally {
                 running.remove(dir, Thread.currentThread());

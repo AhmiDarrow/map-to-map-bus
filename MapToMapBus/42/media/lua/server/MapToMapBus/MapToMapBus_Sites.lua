@@ -450,6 +450,23 @@ local function isZombie(o)
 	return ok and yes
 end
 
+-- Is the bay free for a bus? A car, a player or (unless clearBay) a zombie in
+-- it says no. With clearBay, the zombies in it come back to be taken away.
+local function bayFree(cell, bx, by, z, bay, clearBay)
+	local doomed = {}
+	for _, p in ipairs(bay.parts) do
+		local sq = cell:getGridSquare(bx + p[1], by + p[2], z)
+		if not sq or sq:getVehicleContainer() then return false end
+		local movers = sq:getMovingObjects()
+		for i = 0, movers:size() - 1 do
+			local o = movers:get(i)
+			if not (clearBay and isZombie(o)) then return false end
+			table.insert(doomed, o)
+		end
+	end
+	return true, doomed
+end
+
 local function updateBus(stop, minute, clearBay)
 	local b = stop.booth
 	local L = M.LAYOUT[b.f]
@@ -465,9 +482,12 @@ local function updateBus(stop, minute, clearBay)
 		if allLoaded(cell, bx, by, b.z, bay.w, bay.h) and not findBus(stop.id) then
 			if not minute then return end
 			parked.missing = (parked.missing or 0) + 1
-			if parked.missing >= 2 then
+			-- Back only into a free bay (not onto a car or a player standing in it).
+			if parked.missing >= 2 and bayFree(cell, bx, by, b.z, bay, false) then
 				parked.missing = nil
-				spawnBus(stop, due, parked.cx, parked.cy, parked.z, parked.f)
+				-- (records from older versions have no centre)
+				local cx, cy = parked.cx or (bx + bay.w / 2), parked.cy or (by + bay.h / 2)
+				spawnBus(stop, due, cx, cy, parked.z or b.z, parked.f or L.busFacing)
 			end
 		else
 			parked.missing = nil
@@ -484,17 +504,8 @@ local function updateBus(stop, minute, clearBay)
 		if not allLoaded(cell, bx, by, b.z, bay.w, bay.h) then return end
 		-- Wait for the bay to clear (a zombie, a parked car, the player). For a
 		-- rider arriving, the zombies in it are taken away (scattered by the bus).
-		local doomed = {}
-		for _, p in ipairs(bay.parts) do
-			local sq = cell:getGridSquare(bx + p[1], by + p[2], b.z)
-			if not sq or sq:getVehicleContainer() then return end
-			local movers = sq:getMovingObjects()
-			for i = 0, movers:size() - 1 do
-				local o = movers:get(i)
-				if not (clearBay and isZombie(o)) then return end
-				table.insert(doomed, o)
-			end
-		end
+		local free, doomed = bayFree(cell, bx, by, b.z, bay, clearBay)
+		if not free then return end
 		if #doomed > 0 then
 			for _, zed in ipairs(doomed) do
 				if M.removeZombie then M.removeZombie(zed) else

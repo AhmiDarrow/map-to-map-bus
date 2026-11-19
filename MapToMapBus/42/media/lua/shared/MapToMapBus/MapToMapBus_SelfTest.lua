@@ -260,11 +260,23 @@ function T.onServerAnswer(module, command, args)
 	clientState.agreed = true
 end
 
+-- Any client can send this: a few answers a minute per player, and only so
+-- much of what they sent is kept.
+local answers = {}
 function T.onClientCommand(module, command, player, args)
 	if module ~= "MapToMapBusSelfTest" or command ~= "shifts" then return end
+	local who = tostring(player and player:getUsername())
+	local now = getTimestampMs and getTimestampMs() or 0
+	local a = answers[who]
+	if not a or now - a.since >= 60000 then
+		a = { since = now, n = 0 }
+		answers[who] = a
+	end
+	a.n = a.n + 1
+	if a.n > 5 then return end
 	local J = MapToMapBusJava
 	local mine = J and J.shifts and J.shifts() or ""
-	local theirs = tostring(args and args.shifts or "")
+	local theirs = tostring(type(args) == "table" and args.shifts or ""):sub(1, 2000)
 	local line
 	if mine == theirs then
 		line = "PASS agree: client and server put the maps in the same places (" .. (mine == "" and "none moved" or mine:gsub("\t", " ")) .. ")"

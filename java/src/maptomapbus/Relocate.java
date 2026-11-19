@@ -83,8 +83,12 @@ public final class Relocate {
     }
 
     /** The game left its world: the next one plans afresh. */
-    public static void atWorldExit() {
+    public static synchronized void atWorldExit() {
         sessionPlan = null;
+        // The menu and the next save plan afresh, not from this save's map list and shifts.
+        planKey = null;
+        orderFor = null;
+        shifts = Collections.emptyMap();
     }
 
     /** IsoMetaGrid.CreateStep1: the world is loading; in single player, read and keep the save's record. */
@@ -123,7 +127,8 @@ public final class Relocate {
         shifts = Collections.unmodifiableMap(plan);
         planKey = key;
         if (persist) writeRecord(plan);
-        if (persist || sessionPlan != null) sessionPlan = shifts;
+        // (a brand-new game may have no save folder yet at load: it keeps its places all the same)
+        if (persist || (worldLoad && !Game.isMultiplayer()) || sessionPlan != null) sessionPlan = shifts;
         if (changed) {
             describe(plan);
             reapply();

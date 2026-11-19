@@ -137,6 +137,20 @@ end
 
 local protected = {}   -- riderKey -> { player, calmed = { zombie -> wasUseless }, n, wasGod, wasGhost }
 -- Zombies one rider can hold calmed (sandbox CalmMax).
+local function near(x, y, tx, ty, r)
+	return math.abs(x - tx) <= r and math.abs(y - ty) <= r
+end
+
+-- The longest a rider stays behind the ride screen after arriving: the ride's
+-- shortest time, holding at the stop, and a minute's slack.
+local function arrivalHoldMs()
+	return ((tonumber(M.option("MinRideSeconds", 60)) or 60) + (tonumber(M.option("StopHoldSeconds", 30)) or 30) + 60) * 1000
+end
+
+local function graceMs()
+	return (tonumber(M.option("ArrivalGraceSeconds", 10)) or 10) * 1000
+end
+
 local function calmMax() return math.max(0, tonumber(M.option("CalmMax", 400)) or 400) end
 
 local function calmRadius()
@@ -332,13 +346,36 @@ Events.OnTick.Add(function()
 	local riders, now = {}, nowMs()
 	for key, state in pairs(protected) do
 		local t = tickets[key]
+		local ok, x, y = pcall(function() return state.player:getX(), state.player:getY() end)
+		local stop = t and M.stops[t.to]
+		local why
 		if not t or now - t.at >= ticketMs() then
+			why = "ticket closed"
+		elseif not t.arrived and ok and t.fromX and not near(x, y, t.fromX, t.fromY, (tonumber(M.option("StopRadius", 12)) or 12) + 4) then
+			why = "left the stop before the bus"
+		elseif not t.arrived and now - t.at > boardingWait() * 1000 + arrivalHoldMs() then
+			why = "safe too long without arriving"
+		elseif t.arrived and t.arrivedAt and now - t.arrivedAt > arrivalHoldMs() + graceMs() then
+			why = "arrived long ago"
+		end
+		if why and t and not t.arrived and why ~= "ticket closed" then
+			-- Kept safe while not riding: the ticket is forfeit (no refund, no departure).
+			print("[MapToMapBus] ticket office: " .. who(state.player) .. "'s ticket " .. t.id .. " forfeit: " .. why)
+			pcall(closeTicket, state.player, key, t, false, why)
 			release(state)
 			protected[key] = nil
 			pcall(setSafe, state.player, false, state)
-		elseif t.arrived then
-			local ok, x, y = pcall(function() return state.player:getX(), state.player:getY() end)
-			if ok then
+		elseif why then
+			if t and why ~= "ticket closed" then
+				print("[MapToMapBus] ticket office: " .. who(state.player) .. " unprotected: " .. why)
+			end
+			release(state)
+			protected[key] = nil
+			pcall(setSafe, state.player, false, state)
+		elseif t.arrived and ok then
+			-- Clearing and calming only round the stop they came to, not wherever they walk.
+			local atStop = not stop or near(x, y, stop.x, stop.y, MOVE_REACH)
+			if atStop then
 				table.insert(riders, { state = state, x = x, y = y, clearing = t.clearUntil and now < t.clearUntil })
 			end
 		end
@@ -475,6 +512,10 @@ local function onRiderCommand(command, player, args)
 	elseif command == "move" then
 		local stop = t and M.stops[t.to]
 		local x, y = finite(args.x), finite(args.y)
+		if t and t.departure and not t.departed then
+			print("[MapToMapBus] ticket office: refused to move " .. who(player) .. " (their bus has not left)")
+			return
+		end
 		if not (stop and x and y) or t.moves >= MAX_MOVES
 				or math.abs(x - stop.x) > MOVE_REACH or math.abs(y - stop.y) > MOVE_REACH then
 			print("[MapToMapBus] ticket office: refused to move " .. who(player) .. " to " .. short(args.x) .. ","
@@ -483,7 +524,10 @@ local function onRiderCommand(command, player, args)
 		end
 		local z = stop.z or 0   -- always the stop's own level
 		t.moves, t.arrived = t.moves + 1, true
-		if t.moves == 1 then t.clearUntil = t.at + ticketMs() end   -- until they step off (see "landed")
+		if t.moves == 1 then
+			t.arrivedAt = nowMs()
+			t.clearUntil = t.arrivedAt + arrivalHoldMs()   -- until they step off (see "landed"), at most this
+		end
 		local done = MapToMapBusJava and MapToMapBusJava.serverTeleport and MapToMapBusJava.serverTeleport(player, x, y, z)
 		-- Without the Java side on the server, the client moves itself (as before).
 		if not done then reply(player, "moveSelf", { x = x, y = y, z = z, playerNum = args.playerNum }) end
@@ -534,7 +578,8 @@ local function onClientCommand(module, command, player, args)
 	if not takeFare(player, args.line, from, to) then return deny(player, "IGUI_MapToMapBus_NoFare", args) end
 	nextTicket = nextTicket + 1
 	local item, count = M.fare(args.line, from, to)
-	tickets[key] = { id = nextTicket, item = item, count = count, at = nowMs(), to = to.id, player = player, moves = 0 }
+	tickets[key] = { id = nextTicket, item = item, count = count, at = nowMs(), to = to.id, player = player, moves = 0,
+		fromX = from.x, fromY = from.y }
 	print("[MapToMapBus] ticket office: ticket " .. nextTicket .. " to " .. who(player) .. ", " .. args.line .. " "
 		.. from.id .. " -> " .. to.id .. ", fare " .. count .. " x " .. item)
 	local d, wait = departures[dkey], boardingWait()

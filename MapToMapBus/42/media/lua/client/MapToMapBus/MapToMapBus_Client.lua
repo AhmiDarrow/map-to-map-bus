@@ -207,6 +207,13 @@ end
 -- Put the rider at x,y,z. On a server the server moves them (as an admin
 -- teleport, which anti-cheat knows), and only to their ticket's stop.
 local function moveTo(p, x, y, z)
+	-- Got into a car while aboard (E next to one): out of it first, or the rider
+	-- arrives seated in a car left behind on the other map.
+	local v = p:getVehicle()
+	if v then
+		pcall(function() v:exit(p) end)
+		pcall(function() p:setVehicle(nil) end)
+	end
 	if isClient() then
 		sendClientCommand(p, M.MOD_ID, "move", { x = x, y = y, z = z, playerNum = p:getPlayerNum() })
 	else
@@ -256,6 +263,8 @@ local function finish(p, ok, reason)
 	if trip.java then MapToMapBusJava.arrived(not ok) end
 	trip.ok = ok
 	if not ok then
+		-- A mount given up on (timeout, error): its workers stop and its parsed cells are let go.
+		if trip.mount and MapToMapBusJava and MapToMapBusJava.mountCancel then pcall(MapToMapBusJava.mountCancel) end
 		refund(p, trip.ticket)
 		if reason ~= "" then HaloTextHelper.addBadText(p, getText(reason or "IGUI_MapToMapBus_AddFailed")) end
 	end
