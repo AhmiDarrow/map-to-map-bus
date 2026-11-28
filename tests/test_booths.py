@@ -402,7 +402,7 @@ def test_kentucky_spots():
     lua, _ = world()
     e = lua.eval
     n = e("(function() local n = 0 for id, s in pairs(MapToMapBus.stops) do if id:find('^ky_') and s.boothAt then n = n + 1 end end return n end)()")
-    h.check(n == 12, f"all 12 Kentucky stops, Louisville included, carry a checked booth spot ({n})")
+    h.check(n == 19, f"all 19 Kentucky stops, Louisville included, carry a checked booth spot ({n})")
     h.check(e("MapToMapBus.stops.ky_louisville.x") == 12640, "Louisville's stop is downtown")
 
 

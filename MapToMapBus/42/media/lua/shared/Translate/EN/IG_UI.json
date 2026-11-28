@@ -1,7 +1,7 @@
 {
     "IGUI_MapToMapBus_Stop": "Bus stop: %1",
     "IGUI_MapToMapBus_Ride": "Ride the %1 to %2",
-    "IGUI_MapToMapBus_Next": "%1: next bus %2 at %3",
+    "IGUI_MapToMapBus_Next": "%1: next bus %2, %3 to %4",
     "IGUI_MapToMapBus_Today": "today",
     "IGUI_MapToMapBus_Tomorrow": "tomorrow",
     "IGUI_MapToMapBus_InDays": "in %1 days",
@@ -50,6 +50,7 @@
     "IGUI_MapToMapBus_NoClock": "Gets in at the hour you leave (rides take no time)",
     "IGUI_MapToMapBus_GraceNote": "Unnoticed for %1 s after you step off",
     "IGUI_MapToMapBus_News": "Bus news: the %1 is in until %2, calling at %3 stops you can reach. Read a booth's timetable for where it goes.",
+    "IGUI_MapToMapBus_MapMarker": "%1 Bus Stop (right-click for timetable)",
     "IGUI_MapToMapBus_TT_Open": "Timetable",
     "IGUI_MapToMapBus_TT_Title": "Timetable: %1",
     "IGUI_MapToMapBus_TT_Here": "Buses from %1",

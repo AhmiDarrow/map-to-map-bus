@@ -60,9 +60,9 @@ function M.addStop(def)
 end
 
 M.addLine{ id = "SlowHound", zombie = { outfit = "Retiree", female = 0 }, kind = "local", offset = 0, fare = 2, farePerMile = 0.40,    name = "Slow Hound",    color = { 0.55, 0.65, 0.85 }, motto = "Leave the driving to someone else." }
-M.addLine{ id = "DoxsonSprint", zombie = { outfit = "FitnessInstructor", female = 100 }, kind = "express", offset = 2, fare = 20, farePerMile = 0.13, name = "Doxson Sprint", color = { 0.90, 0.55, 0.20 }, motto = "Nonstop, mostly." }
-M.addLine{ id = "Megabust", zombie = { outfit = "Hobbo", female = 0 }, kind = "link", offset = 4, fare = 10, farePerMile = 0.06,     name = "Megabust",      color = { 0.95, 0.80, 0.15 }, motto = "Fares from ten dollars. Seats from none." }
-M.addLine{ id = "Trailwaze", zombie = { outfit = "Ranger", female = 0 }, kind = "local", offset = 6, fare = 3, farePerMile = 0.40,    name = "Trailwaze",     color = { 0.35, 0.75, 0.45 }, motto = "The long way, every way." }
+M.addLine{ id = "DoxsonSprint", zombie = { outfit = "FitnessInstructor", female = 100 }, kind = "express", offset = 0, fare = 20, farePerMile = 0.13, name = "Doxson Sprint", color = { 0.90, 0.55, 0.20 }, motto = "Nonstop, mostly." }
+M.addLine{ id = "Megabust", zombie = { outfit = "Hobbo", female = 0 }, kind = "link", offset = 0, fare = 10, farePerMile = 0.06,     name = "Megabust",      color = { 0.95, 0.80, 0.15 }, motto = "Fares from ten dollars. Seats from none." }
+M.addLine{ id = "Trailwaze", zombie = { outfit = "Ranger", female = 0 }, kind = "local", offset = 0, fare = 3, farePerMile = 0.40,    name = "Trailwaze",     color = { 0.35, 0.75, 0.45 }, motto = "The long way, every way." }
 
 -- Sandbox ------------------------------------------------------------------
 
@@ -76,11 +76,10 @@ end
 function M.option(key, fallback) return sv(key, fallback) end
 
 -- The timetable options, cleaned: interval >= 1 day, arrival hour, wait hours.
--- With Dawn to dusk (the default) the bus waits all day: from the game's own
--- dawn to its dusk, which move with the seasons, so a rider has time to cross
--- a town. Otherwise it keeps the fixed Arrival hour and Hours at the stop.
+-- Use the fixed Arrival hour and Hours at the stop by default. Dawn to dusk
+-- uses the game's seasonal daylight hours when enabled.
 local function daylight()
-	if sv("DawnToDusk", true) == false or not getClimateManager then return nil end
+	if sv("DawnToDusk", false) == false or not getClimateManager then return nil end
 	local ok, dawn, dusk = pcall(function()
 		local season = getClimateManager():getSeason()
 		return season:getDawn(), season:getDusk()
@@ -91,16 +90,16 @@ local function daylight()
 end
 
 function M.schedule()
-	local interval = math.max(1, tonumber(sv("IntervalDays", 7)) or 7)
+	local interval = math.max(1, tonumber(sv("IntervalDays", 1)) or 1)
 	local arrive, wait = daylight()
 	if arrive then return interval, arrive, wait end
-	return interval, tonumber(sv("ArrivalHour", 6)) or 6, tonumber(sv("WaitHours", 14)) or 14
+	return interval, tonumber(sv("ArrivalHour", 6)) or 6, tonumber(sv("WaitHours", 18)) or 18
 end
 
 -- First day a line calls: FirstDay plus the line's day shift.
 local function firstDay(lineId)
 	local line = M.lines[lineId]
-	return (tonumber(sv("FirstDay", 1)) or 1) + (tonumber(sv(lineId .. "Offset", line and line.offset or 0)) or 0)
+	return (tonumber(sv("FirstDay", 0)) or 0) + (tonumber(sv(lineId .. "Offset", line and line.offset or 0)) or 0)
 end
 function M.enabled() return sv("Enabled", true) end
 
@@ -171,7 +170,7 @@ function M.hour() return getGameTime():getTimeOfDay() end
 -- Days between a line's calls. Lines between maps (the express, the links,
 -- and lines other mods add without a kind) run every LinkIntervalDays (daily
 -- by default), so there's always a way back to another map; lines within a
--- map every IntervalDays (weekly by default).
+-- map every IntervalDays (also daily by default).
 function M.interval(lineId)
 	local line = M.lines[lineId]
 	local kind = line and line.kind or "any"

@@ -674,9 +674,10 @@ local function fillMenu(playerNum, context, stop)
 				local text
 				if day then
 					local inDays = day - M.dayIndex()
+					local _, arrive, wait = M.schedule()
 					text = getText("IGUI_MapToMapBus_Next", line.name, inDays == 0 and getText("IGUI_MapToMapBus_Today")
 						or inDays == 1 and getText("IGUI_MapToMapBus_Tomorrow")
-						or getText("IGUI_MapToMapBus_InDays", inDays), hourText(math.floor(select(2, M.schedule()))))
+						or getText("IGUI_MapToMapBus_InDays", inDays), hourText(arrive), hourText(arrive + wait))
 				else
 					text = getText("IGUI_MapToMapBus_NoService", line.name)
 				end
