@@ -5,7 +5,7 @@ option MapToMapBus.Enabled = {
 }
 
 option MapToMapBus.IntervalDays = {
-	type = integer, min = 1, max = 90, default = 7, page = MapToMapBus, translation = MapToMapBus_IntervalDays,
+	type = integer, min = 1, max = 90, default = 1, page = MapToMapBus, translation = MapToMapBus_IntervalDays,
 }
 
 option MapToMapBus.LinkIntervalDays = {
@@ -13,11 +13,11 @@ option MapToMapBus.LinkIntervalDays = {
 }
 
 option MapToMapBus.FirstDay = {
-	type = integer, min = 0, max = 365, default = 1, page = MapToMapBus, translation = MapToMapBus_FirstDay,
+	type = integer, min = 0, max = 365, default = 0, page = MapToMapBus, translation = MapToMapBus_FirstDay,
 }
 
 option MapToMapBus.DawnToDusk = {
-	type = boolean, default = true, page = MapToMapBus, translation = MapToMapBus_DawnToDusk,
+	type = boolean, default = false, page = MapToMapBus, translation = MapToMapBus_DawnToDusk,
 }
 
 option MapToMapBus.ArrivalHour = {
@@ -25,7 +25,7 @@ option MapToMapBus.ArrivalHour = {
 }
 
 option MapToMapBus.WaitHours = {
-	type = integer, min = 1, max = 24, default = 14, page = MapToMapBus, translation = MapToMapBus_WaitHours,
+	type = integer, min = 1, max = 24, default = 18, page = MapToMapBus, translation = MapToMapBus_WaitHours,
 }
 
 option MapToMapBus.TravelHours = {
@@ -73,7 +73,7 @@ option MapToMapBus.DoxsonSprint = {
 }
 
 option MapToMapBus.DoxsonSprintOffset = {
-	type = integer, min = 0, max = 89, default = 2, page = MapToMapBus, translation = MapToMapBus_DoxsonSprintOffset,
+	type = integer, min = 0, max = 89, default = 0, page = MapToMapBus, translation = MapToMapBus_DoxsonSprintOffset,
 }
 
 option MapToMapBus.DoxsonSprintFare = {
@@ -89,7 +89,7 @@ option MapToMapBus.Megabust = {
 }
 
 option MapToMapBus.MegabustOffset = {
-	type = integer, min = 0, max = 89, default = 4, page = MapToMapBus, translation = MapToMapBus_MegabustOffset,
+	type = integer, min = 0, max = 89, default = 0, page = MapToMapBus, translation = MapToMapBus_MegabustOffset,
 }
 
 option MapToMapBus.MegabustFare = {
@@ -105,7 +105,7 @@ option MapToMapBus.Trailwaze = {
 }
 
 option MapToMapBus.TrailwazeOffset = {
-	type = integer, min = 0, max = 89, default = 6, page = MapToMapBus, translation = MapToMapBus_TrailwazeOffset,
+	type = integer, min = 0, max = 89, default = 0, page = MapToMapBus, translation = MapToMapBus_TrailwazeOffset,
 }
 
 option MapToMapBus.TrailwazeFare = {

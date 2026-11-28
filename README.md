@@ -8,8 +8,8 @@ A Project Zomboid Build 42 mod (id `MapToMapBus`) that runs scheduled buses betw
 
 ## In short
 
-1. Every town's bus stop gets a **booth**: a ticket kiosk and shelter, on the roadside.
-2. Four **lines** call at the stops. The buses between maps run every day; the local lines each call on their own day of the week. A bus waits beside the booth from dawn to dusk, time enough to get across town to it. All of it is sandbox options.
+1. Kentucky has **19 roadside stops**, including seven neighborhood stops. Hover over a gold marker on the world map for the stop name, or right-click it to open its timetable.
+2. All four lines run daily from the first in-game day by default. Board any time from **06:00 to midnight** at a stop the line serves.
 3. Right-click the booth or the bus, read the **timetable**, pick a ride and pay the fare.
 4. The **ride screen** plays for at least 60 seconds while the destination loads, and holds until its booth and bus are in. You step off at the other booth (in single player the clock has moved on by the trip's length), and the bus honks that it's in, which draws the dead: for 10 seconds (Arrival grace) they haven't noticed you yet.
 
@@ -33,15 +33,15 @@ Each map has one **hub**: in vanilla Kentucky, Louisville. A map mod names its o
 | Line | Route | Calls | Fare (base + per mile) | Motto |
 | --- | --- | --- | --- | --- |
 | **Doxson Sprint** | Express: hub to hub, between maps | every day | $20 + 13¢ | Nonstop, mostly. |
-| **Slow Hound** | Local: half of a map's towns and its hub | day 1, then weekly | $2 + 40¢ | Leave the driving to someone else. |
-| **Trailwaze** | Local: the other half and the hub | day 7, then weekly | $3 + 40¢ | The long way, every way. |
+| **Slow Hound** | Local: half of a map's towns and its hub | every day | $2 + 40¢ | Leave the driving to someone else. |
+| **Trailwaze** | Local: the other half and the hub | every day | $3 + 40¢ | The long way, every way. |
 | **Megabust** | Cheap link: one town per map to the other maps' link towns | every day | $10 + 6¢ | Fares from ten dollars. Seats from none. |
 
 For example, to get from Riverside, KY to a town on another map:
 - **Through the hubs:** the Trailwaze to Louisville, the Doxson Sprint to the other map's hub, then that map's local line to the town.
 - **The cheap way:** the Slow Hound to Muldraugh, then the Megabust to the other map's link town.
 
-A bus pulls in at dawn and leaves at dusk; both move with the seasons. Days are calendar days; day 0 is the date the game starts. Fares go by distance: a base fare plus so much a mile, so a ride across a map costs a few dollars and a ride to another map several times that (Muldraugh, KY to a map 400 miles away: about $34 on the Megabust, $72 on the Doxson Sprint). Zombies carry about 50¢ each in their wallets; a $100 money bundle pays too, and the driver gives change in bills. Fares are `Base.Money`. Every number here is a sandbox option ([Options](#options)), and each line can be switched off.
+Buses board from 06:00 to midnight by default. The optional dawn-to-dusk schedule follows seasonal daylight. Day 0 is the calendar date the game starts. Fares go by distance: a base fare plus so much a mile, so a ride across a map costs a few dollars and a ride to another map several times that (Muldraugh, KY to a map 400 miles away: about $34 on the Megabust, $72 on the Doxson Sprint). Zombies carry about 50¢ each in their wallets; a $100 money bundle pays too, and the driver gives change in bills. Fares are `Base.Money`. Every number here is a sandbox option ([Options](#options)), and each line can be switched off.
 
 ## Riding
 
@@ -82,8 +82,9 @@ On arrival:
 
 ## Stops
 
-- **Vanilla Kentucky:** 12 towns are built in (`Stops/Vanilla_Kentucky.lua`), with Louisville as the hub. Each town's stop is in its commercial centre, found from the map's own shops and streets, and each has its real latitude and longitude.
-- **Map mods:** they can ship their own stops (below). Every other map gets stops automatically.
+- **Vanilla Kentucky:** 19 built-in stops, with downtown Louisville as the express hub.
+- **Springfield, Missouri:** Both local lines serve seven city stops: Park Central Square, Commercial Street, Ozark Empire Fairgrounds, Westport Park, Evangel University, Mass Bro Shop, and Batterfield Mall. The metro network also serves Battlefield, Nixa, Ozark, Republic, Rogersville, Strafford, and Willard. Doxson Sprint serves Park Central Square, and Megabust serves Battlefield.
+- **Other maps:** authors can register stops in shared Lua. Maps without assigned stops get them automatically.
 
 Kentucky's booth spots were checked against the map files with `tools/review_stops.py`: booth and kerb on a sidewalk or open ground, never in the road; the bus bay on the street. Its pictures of each stop are in `docs/stops/`.
 
@@ -131,10 +132,10 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Buses running | `Enabled` | on | Off, no bus calls at any stop. |
 | Days between buses | `IntervalDays` | 7 (1–90) | Each line within a map calls once every this many days. 7 is once a week. |
 | Days between map-to-map buses | `LinkIntervalDays` | 1 (1–90) | The buses between maps (the express and the cheap links) call once every this many days. 1 is daily, so there's always a way back. |
-| First bus day | `FirstDay` | 1 (0–365) | Day of the first bus, counted in calendar days. Day 0 is the date the game starts. |
-| Bus waits dawn to dusk | `DawnToDusk` | on | On, the bus pulls in at dawn and leaves at dusk (they move with the seasons), so there is time to get across a town to the stop. Off, it uses Arrival hour and Hours at the stop. |
+| First bus day | `FirstDay` | 0 (0–365) | Day of the first bus, counted in calendar days. Day 0 is the date the game starts. |
+| Bus waits dawn to dusk | `DawnToDusk` | off | On, the bus pulls in at dawn and leaves at dusk (they move with the seasons), so there is time to get across a town to the stop. Off, it uses Arrival hour and Hours at the stop. |
 | Arrival hour | `ArrivalHour` | 6 (0–23) | Hour of the day (0-23) the bus pulls in, when Bus waits dawn to dusk is off. |
-| Hours at the stop | `WaitHours` | 14 (1–24) | How long the bus waits before it leaves without you, when Bus waits dawn to dusk is off. |
+| Hours at the stop | `WaitHours` | 18 (1–24) | How long the bus waits before it leaves without you, when Bus waits dawn to dusk is off. |
 | Ride length without coordinates (hours) | `TravelHours` | 6 (0–48) | For a ride to another map when either stop doesn't say where it is in the real world. Within one map, a tile counts as a metre. Otherwise the ride takes the real distance at the bus speed. |
 | Fare item | `FareItem` | Base.Money | Full item type the driver takes, for example Base.Money. |
 | Base fare | `FareCount` | 10 (0–1000) | The base fare on lines added by other mods that don't set their own (the four built-in lines have their own fare options). A ride costs this plus Fare per mile. |
@@ -146,15 +147,15 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Slow Hound: base fare | `SlowHoundFare` | 2 (0–1000) | What every Slow Hound ride costs before distance, in the fare item. A ride costs this plus Slow Hound: fare per mile times its length. |
 | Slow Hound: fare per mile | `SlowHoundFarePerMile` | 0.40 (0–16) | Added to the Slow Hound base fare for every mile of the ride (the real distance, or the ride length at the bus speed for stops that don't say where they are). Rounded to whole fare items. |
 | Doxson Sprint line | `DoxsonSprint` | on | Off, this line never calls; its stops show it as not running. |
-| Doxson Sprint day shift | `DoxsonSprintOffset` | 2 (0–89) | Days after the first bus day this line starts calling. |
+| Doxson Sprint day shift | `DoxsonSprintOffset` | 0 (0–89) | Days after the first bus day this line starts calling. |
 | Doxson Sprint: base fare | `DoxsonSprintFare` | 20 (0–1000) | What every Doxson Sprint ride costs before distance, in the fare item. A ride costs this plus Doxson Sprint: fare per mile times its length. |
 | Doxson Sprint: fare per mile | `DoxsonSprintFarePerMile` | 0.13 (0–16) | Added to the Doxson Sprint base fare for every mile of the ride (the real distance, or the ride length at the bus speed for stops that don't say where they are). Rounded to whole fare items. |
 | Megabust line | `Megabust` | on | Off, this line never calls; its stops show it as not running. |
-| Megabust day shift | `MegabustOffset` | 4 (0–89) | Days after the first bus day this line starts calling. |
+| Megabust day shift | `MegabustOffset` | 0 (0–89) | Days after the first bus day this line starts calling. |
 | Megabust: base fare | `MegabustFare` | 10 (0–1000) | What every Megabust ride costs before distance, in the fare item. A ride costs this plus Megabust: fare per mile times its length. |
 | Megabust: fare per mile | `MegabustFarePerMile` | 0.06 (0–16) | Added to the Megabust base fare for every mile of the ride (the real distance, or the ride length at the bus speed for stops that don't say where they are). Rounded to whole fare items. |
 | Trailwaze line | `Trailwaze` | on | Off, this line never calls; its stops show it as not running. |
-| Trailwaze day shift | `TrailwazeOffset` | 6 (0–89) | Days after the first bus day this line starts calling. |
+| Trailwaze day shift | `TrailwazeOffset` | 0 (0–89) | Days after the first bus day this line starts calling. |
 | Trailwaze: base fare | `TrailwazeFare` | 3 (0–1000) | What every Trailwaze ride costs before distance, in the fare item. A ride costs this plus Trailwaze: fare per mile times its length. |
 | Trailwaze: fare per mile | `TrailwazeFarePerMile` | 0.40 (0–16) | Added to the Trailwaze base fare for every mile of the ride (the real distance, or the ride length at the bus speed for stops that don't say where they are). Rounded to whole fare items. |
 | Stops for every map | `AutoStops` | on | A map with no bus stops of its own gets one at each of its spawn locations (the towns the new-game screen offers), or one at its centre if it has none. |

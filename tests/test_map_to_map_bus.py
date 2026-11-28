@@ -154,6 +154,7 @@ def load_all(lua, req, sandbox="{}"):
     req("MapToMapBus/MapToMapBus_Core")
     req("MapToMapBus/MapToMapBus_Relocate")
     req("MapToMapBus/Stops/Vanilla_Kentucky")
+    req("MapToMapBus/Stops/Springfield_Missouri")
     req("MapToMapBus/MapToMapBus_Server")
     lua.execute(TESTVILLE)
 
@@ -176,12 +177,19 @@ def test_clock_and_timetable():
         check(e("MapToMapBus.dayIndex()") == 0, f"start {start}:00, 23:00 the same day is still day 0")
         lua.execute(f"setClock({start}, 3, 1)")
         check(e("MapToMapBus.dayIndex()") == 3, f"start {start}:00, 01:00 three days on is day 3")
-    # Defaults: weekly, first day 1, Slow Hound offset 0, Doxson Sprint offset 2.
-    check(e("MapToMapBus.servesDay('SlowHound', 1)") and e("MapToMapBus.servesDay('SlowHound', 8)"),
-          "Slow Hound calls on days 1 and 8")
-    check(not e("MapToMapBus.servesDay('SlowHound', 0)") and not e("MapToMapBus.servesDay('SlowHound', 2)"),
-          "Slow Hound skips days 0 and 2")
-    check(e("MapToMapBus.servesDay('DoxsonSprint', 3)"), "Doxson Sprint shifted two days")
+    lua.execute("SandboxVars.MapToMapBus = {}; setClock(9, 0, 6)")
+    check(e("""(function()
+        for _, line in ipairs(MapToMapBus.lineOrder) do
+            if MapToMapBus.interval(line) ~= 1 or not MapToMapBus.isBoarding(line) then return false end
+        end
+        return true
+    end)()"""), "all four lines run daily and board at 06:00 on day zero")
+    lua.execute("setClock(9, 0, 23.9)")
+    check(e("MapToMapBus.isBoarding('SlowHound')"), "the default window stays open until midnight")
+    lua.execute("setClock(9, 1, 0)")
+    check(not e("MapToMapBus.isBoarding('SlowHound')") and e("MapToMapBus.nextServiceDay('SlowHound')") == 1,
+          "at midnight the next bus is later today")
+    lua.execute("SandboxVars.MapToMapBus = { IntervalDays = 7, FirstDay = 1, ArrivalHour = 9, WaitHours = 3 }")
     lua.execute("setClock(9, 1, 9.5)")
     check(e("MapToMapBus.isBoarding('SlowHound')"), "boarding inside 09:00-12:00 window")
     lua.execute("setClock(9, 1, 12)")
@@ -204,10 +212,12 @@ def test_destinations_follow_loaded_maps():
     load_all(lua, req)
     e = lua.eval
     lua.execute("sq = MapToMapBus.stops['tv_depot']; mul = MapToMapBus.stops['ky_muldraugh']")
-    # Kentucky-only world: Springfield stops are not there at all.
+    # Kentucky-only world: Testville stops are not there at all.
     check(e("MapToMapBus.stopNear(51740, 47543)") is None, "Testville stop hidden in a Kentucky world")
     names = sorted(str(s.name) for s in e("MapToMapBus.destinations(mul, 'SlowHound')").values())
-    check(names == ["Louisville, KY", "March Ridge, KY", "Rosewood, KY", "Valley Station, KY", "West Point, KY"],
+    check(names == ["Louisville East, KY", "Louisville South, KY", "Louisville, KY", "March Ridge, KY",
+                    "Muldraugh North, KY", "Rosewood North, KY", "Rosewood, KY", "Valley Station East, KY",
+                    "Valley Station, KY", "West Point West, KY", "West Point, KY"],
           "Slow Hound from Muldraugh: the eastern Kentucky towns and the hub, nowhere else")
     check(len(list(e("MapToMapBus.destinations(mul, 'Megabust')").values())) == 0,
           "Megabust has nowhere to go while Kentucky is the only map")
@@ -226,6 +236,35 @@ def test_destinations_follow_loaded_maps():
     lines = [str(x) for x in e("MapToMapBus.linesAt(MapToMapBus.stops['ky_louisville'])").values()]
     check(lines == ["SlowHound", "DoxsonSprint", "Trailwaze"], "Louisville, the hub: both locals and the express")
     check(e("MapToMapBus.stopNear(51745, 47540).id") == "tv_depot", "standing at the depot finds its stop")
+
+
+def test_builtin_springfield_stops():
+    lua, req = runtime()
+    lua.execute("""
+        LOTS = List({ 'Muldraugh, KY', 'Springfield, Missouri', 'Other Town' })
+        GROUPS = { { 'Muldraugh, KY' }, { 'Springfield, Missouri' }, { 'Other Town' } }
+        MAPINFO['Springfield, Missouri'] = { title = 'Springfield', zoomX = 51728, zoomY = 47579 }
+        MAPINFO['Other Town'] = { title = 'Other Town', zoomX = 30000, zoomY = 1000 }
+    """)
+    load_all(lua, req)
+    e = lua.eval
+    check(e("MapToMapBus.stopNear(51728, 47579).id") == "sgf_square",
+          "Springfield uses its built-in Park Central Square stop")
+    check(e("MapToMapBus.stops['auto:Springfield, Missouri']") is None
+          and e("MapToMapBus.stops['auto:Other Town']") is not None,
+          "presets suppress Springfield's automatic stop while an unassigned map gets one")
+    city = ["sgf_commercial", "sgf_fairgrounds", "sgf_westport", "sgf_evangel", "sgf_massbro", "sgf_mall"]
+    for origin, line, expected in [
+        ("ky_louisville", "DoxsonSprint", ["sgf_square", "auto:Other Town"]),
+        ("ky_muldraugh", "Megabust", ["sgf_battlefield", "auto:Other Town"]),
+        ("sgf_square", "Trailwaze", city + ["sgf_battlefield", "sgf_nixa", "sgf_ozark"]),
+        ("sgf_square", "SlowHound", city + ["sgf_republic", "sgf_rogersville", "sgf_strafford", "sgf_willard"]),
+    ]:
+        stops = e(f"MapToMapBus.destinations(MapToMapBus.stops.{origin}, '{line}')").values()
+        check(sorted(stop.id for stop in stops) == sorted(expected), f"{line} from {origin} serves the expected stops")
+    lua.execute("LOTS = List({ 'Muldraugh, KY' })")
+    check(e("MapToMapBus.stopNear(51728, 47579)") is None,
+          "Springfield's preset stops are hidden from the ground when its map isn't loaded")
 
 
 def test_auto_stop_for_unknown_map():
@@ -255,7 +294,7 @@ def test_ticket_office():
         return out
 
     close = False
-    lua.execute("setClock(9, 5, 10)")   # Megabust: first day 1, shifted four
+    lua.execute("setClock(9, 5, 10)")
     fare = e("select(2, MapToMapBus.fare('Megabust', MapToMapBus.stops.tv_depot, MapToMapBus.stops.ky_muldraugh))")
     check(fare == 26, f"the Megabust to another map: $10 plus 6c a mile of the ride (270 miles estimated): {fare}")
     cmd, _, left = ride(51740, 47543, 30)
@@ -281,11 +320,11 @@ def test_ticket_office():
     cmd, why, _ = ride(51740, 47543, 15, to="tv_north", line="Megabust")
     check(cmd == "denied" and why == "IGUI_MapToMapBus_NoRoute", "Megabust doesn't run within a map")
     lua.execute("setClock(9, 6, 10)")
-    check(e("MapToMapBus.isBoarding('Megabust')") is True and e("MapToMapBus.isBoarding('SlowHound')") is False,
-          "by default a link between maps runs every day; a local line keeps its weekly day")
+    check(e("MapToMapBus.isBoarding('Megabust')") is True and e("MapToMapBus.isBoarding('SlowHound')") is True,
+          "both the inter-map link and the local line run daily by default")
     lua.execute("SandboxVars.MapToMapBus.LinkIntervalDays = 7")
     cmd, why, _ = ride(51740, 47543, 15)
-    check(cmd == "denied" and why == "IGUI_MapToMapBus_NotHere", "links set to weekly: no bus on day 2")
+    check(cmd == "denied" and why == "IGUI_MapToMapBus_NotHere", "links set to weekly: no bus on day 6")
     lua.execute("SandboxVars.MapToMapBus.LinkIntervalDays = nil")
 
 
@@ -1159,7 +1198,7 @@ def test_news_and_timetable():
     lua, req = runtime()
     lua.execute("""STORE = {}
         ModData = { getOrCreate = function(k) STORE[k] = STORE[k] or {} return STORE[k] end, exists = function(k) return STORE[k] ~= nil end }""")
-    load_all(lua, req)
+    load_all(lua, req, "{ FirstDay = 1, DoxsonSprintOffset = 2, MegabustOffset = 4, TrailwazeOffset = 6 }")
     e = lua.eval
     lua.execute("setClock(9, 1, 10); SENT = {}; fire('EveryOneMinute')")
     news = [x for x in e("SENT").values() if str(x.command) == "news"]

@@ -1,9 +1,6 @@
--- Stops for the game's own Kentucky map. Vanilla is the one map this mod knows
--- about by name; every other map either registers stops the same way from its
--- own mod or gets one automatic stop (see MapToMapBus.ensureAutoStops).
--- Each stop is in its town's centre (the densest stretch of shops, found by
--- tools/review_stops.py from the map's own rooms and streets). The last field
--- is the booth's spot, checked against the map: booth and kerb on a sidewalk or
+-- Stops for the game's Kentucky map.
+-- Stops cover town centres and outlying neighborhoods. Booth sites were checked
+-- against the map using tools/review_stops.py: booth and kerb on a sidewalk or
 -- open ground, never in the road; the bus bay on the street beside it. The
 -- stop's x, y is the booth's kerb. All towns live in "Muldraugh, KY".
 require "MapToMapBus/MapToMapBus_Core"
@@ -29,6 +26,13 @@ local stops = {
 	{ "ky_echocreek",     "Echo Creek, KY",      3693, 10920, { "Trailwaze" }, 37.93, -86.07, { 3692, 10919, "S" } },
 	{ "ky_fallaslake",    "Fallas Lake, KY",     7272, 8406, { "Trailwaze" }, 37.955, -86.01, { 7271, 8405, "E" } },
 	{ "ky_louisville",    "Louisville, KY",     12640, 1949, { "SlowHound", "Trailwaze" }, 38.2527, -85.7585, { 12639, 1948, "S" }, true },
+	{ "ky_muldraugh_north", "Muldraugh North, KY",       10604, 9437, { "SlowHound" }, 37.9367, -85.9919, { 10603, 9437, "E" } },
+	{ "ky_westpoint_west", "West Point West, KY",        11000, 6895, { "SlowHound" }, 37.9995, -85.9436, { 10999, 6894, "S" } },
+	{ "ky_riverside_west", "Riverside West, KY",          6155, 5395, { "Trailwaze" }, 38.02, -85.97, { 6154, 5394, "S" } },
+	{ "ky_rosewood_north", "Rosewood North, KY",          8044, 11371, { "SlowHound" }, 37.9, -85.97, { 8043, 11371, "E" } },
+	{ "ky_louisville_south", "Louisville South, KY",     12570, 3725, { "SlowHound", "Trailwaze" }, 38.2527, -85.7585, { 12569, 3725, "E" } },
+	{ "ky_louisville_east", "Louisville East, KY",       13492, 1659, { "SlowHound", "Trailwaze" }, 38.2527, -85.7585, { 13491, 1658, "S" } },
+	{ "ky_valleystation_east", "Valley Station East, KY", 13050, 5360, { "SlowHound" }, 38.1112, -85.87, { 13049, 5359, "S" } },
 }
 
 for _, s in ipairs(stops) do
