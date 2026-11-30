@@ -2,9 +2,24 @@
 
 ![The ride screen at dusk: the bus on a Kentucky road, blood on its nose, zombies along the verge and burning wrecks behind](docs/img/ride-dusk.png)
 
-A Project Zomboid Build 42 mod (id `MapToMapBus`) that runs scheduled buses between towns and to **any map you have installed and enabled**: vanilla Kentucky or any map mod. You keep the same save and the same character. A ride to a map that isn't loaded yet adds it to the running world while the bus drives, so there's no reload and no other mod is loaded again.
+Scheduled buses that carry your Project Zomboid character to any installed map, in the same save.
+
+Build 42 mod, id `MapToMapBus`. The buses run between towns and to any map you have installed and enabled: vanilla Kentucky or any map mod. You keep the same character. A ride to a map that isn't loaded yet adds it to the running world while the bus drives, so there's no reload and no other mod is loaded again.
 
 **Requires ZombieBuddy.** The map loading, the ride screen and the clock are Java.
+
+## Install
+
+Build 42.22 or later, and ZombieBuddy 2.3.0 or later. The jar ships with the mod (`MapToMapBus/42/media/java/MapToMapBus.jar`).
+
+Copy the `MapToMapBus` folder into the game's mods folder, then enable **Map to Map Bus** and **ZombieBuddy**.
+
+- Windows: `%USERPROFILE%\Zomboid\mods\MapToMapBus`
+- Linux and macOS: `~/Zomboid/mods/MapToMapBus`
+
+From this repo, `python tools/install.py` does that copy. `--dest` points it at another folder (a Workshop item's `Contents/mods/MapToMapBus`). `--check` lists files that differ. Quit the game first: the script refuses to copy while Project Zomboid is running.
+
+On a dedicated server, install the same folder there and enable it with ZombieBuddy. The server then moves and protects riders. Without the Java on the server, each player's own client does the moving, as in single player.
 
 ## In short
 

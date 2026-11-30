@@ -1,4 +1,29 @@
+# Python
 __pycache__/
 *.pyc
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local tool output (tools/make_bus_model.py writes build/bus)
 build/
+
+# Java compiler output
+*.class
+
+# Secrets and local env
+.env
+.env.*
+
+# Editor and OS junk
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+*.log
