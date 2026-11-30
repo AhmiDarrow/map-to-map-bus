@@ -29,7 +29,7 @@ The sections after this one are the history: first a reload-based design, then t
   - The screen stays up at least the sandbox minimum, and fades at once after a failure.
 - **Leaving the world mid-ride.** `PatchIngameExit` drops the screen and any mount in progress.
 - **Measured** (Springfield, 7,425 cells, into a Kentucky save, 2026-11-17): game thread held 1,716 ms at arrival (zones 471 ms, of which 352 ms registering; buildings and rooms 1,027 ms; adjacent rooms and alarms 169 ms). Zone reading took 593 ms off-thread. Room indexing has since moved off the game thread; the next run will show the new total.
-- **Not built.** Offset mounting for overlapping maps. Loading only the current map per save (keeping the other maps' state in a side file). Basement placement for mounted maps (vanilla places basements once per save).
+- **Still open.** Loading only the current map per save (keeping the other maps' state in a side file). Basement placement for mounted maps (vanilla places basements once per save). Overlapping maps are moved apart in memory by `Relocate`; the README covers that.
 
 ## Goal
 

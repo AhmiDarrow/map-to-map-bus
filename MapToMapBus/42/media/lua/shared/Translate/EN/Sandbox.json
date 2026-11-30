@@ -3,7 +3,7 @@
     "Sandbox_MapToMapBus_Enabled": "Buses running",
     "Sandbox_MapToMapBus_Enabled_tooltip": "Off, no bus calls at any stop.",
     "Sandbox_MapToMapBus_IntervalDays": "Days between buses",
-    "Sandbox_MapToMapBus_IntervalDays_tooltip": "Each line within a map calls once every this many days. 7 is once a week.",
+    "Sandbox_MapToMapBus_IntervalDays_tooltip": "Each line within a map calls once every this many days. 1 is every day. 7 is once a week.",
     "Sandbox_MapToMapBus_LinkIntervalDays": "Days between map-to-map buses",
     "Sandbox_MapToMapBus_LinkIntervalDays_tooltip": "The buses between maps (the express and the cheap links) call once every this many days. 1 is daily, so there's always a way back.",
     "Sandbox_MapToMapBus_FirstDay": "First bus day",

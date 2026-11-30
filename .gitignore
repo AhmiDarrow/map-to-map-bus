@@ -2,3 +2,25 @@ __pycache__/
 *.pyc
 .pytest_cache/
 build/
+
+# Local environments and secrets
+.venv/
+venv/
+.env
+.env.*
+
+# Editor and OS junk
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+
+# Java compile output. The mod's jar under MapToMapBus/ stays.
+*.class
+
+# Logs
+*.log

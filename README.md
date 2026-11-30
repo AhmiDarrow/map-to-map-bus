@@ -2,9 +2,21 @@
 
 ![The ride screen at dusk: the bus on a Kentucky road, blood on its nose, zombies along the verge and burning wrecks behind](docs/img/ride-dusk.png)
 
-A Project Zomboid Build 42 mod (id `MapToMapBus`) that runs scheduled buses between towns and to **any map you have installed and enabled**: vanilla Kentucky or any map mod. You keep the same save and the same character. A ride to a map that isn't loaded yet adds it to the running world while the bus drives, so there's no reload and no other mod is loaded again.
+Scheduled buses that carry your Project Zomboid character to any installed map, in the same save.
 
-**Requires ZombieBuddy.** The map loading, the ride screen and the clock are Java.
+A Build 42 mod (id `MapToMapBus`). Buses run between towns and to any map you have installed and enabled: vanilla Kentucky or a map mod. You keep the same character. A ride to a map that isn't loaded yet adds it to the running world while the bus drives, so there's no reload and no other mod is loaded again.
+
+**Steam Workshop:** [Map to Map Bus](https://steamcommunity.com/sharedfiles/filedetails/?id=3848342684)
+
+**Requires [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853)** (2.3.0 or newer) and Project Zomboid 42.22 or newer. Approve `MapToMapBus.jar` when the game asks. The map loading, the ride screen and the clock are Java.
+
+## Install
+
+**Workshop.** Subscribe to [Map to Map Bus](https://steamcommunity.com/sharedfiles/filedetails/?id=3848342684) and to [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853). In the main menu, Mods, enable both, then start or continue a save. Enable the map mods you want to visit.
+
+**From this folder.** Copy `MapToMapBus` into `Zomboid/mods`. `python tools/install.py` copies it to `~/Zomboid/mods/MapToMapBus` (`--dest` for another folder, `--check` lists drift). Enable it the same way.
+
+On a dedicated server, install this mod and ZombieBuddy on the server and on every player, Java included. List every map you want to travel between in the server's `Map=` line before the world starts. The mod does not add a map mid-game on a server. In single player it does, during the ride.
 
 ## In short
 
@@ -130,7 +142,7 @@ Every option is on the **Map to Map Bus** page of the sandbox settings (generate
 | Option | Key | Default (range) | What it does |
 | --- | --- | --- | --- |
 | Buses running | `Enabled` | on | Off, no bus calls at any stop. |
-| Days between buses | `IntervalDays` | 7 (1–90) | Each line within a map calls once every this many days. 7 is once a week. |
+| Days between buses | `IntervalDays` | 1 (1–90) | Each line within a map calls once every this many days. 1 is every day. 7 is once a week. |
 | Days between map-to-map buses | `LinkIntervalDays` | 1 (1–90) | The buses between maps (the express and the cheap links) call once every this many days. 1 is daily, so there's always a way back. |
 | First bus day | `FirstDay` | 0 (0–365) | Day of the first bus, counted in calendar days. Day 0 is the date the game starts. |
 | Bus waits dawn to dusk | `DawnToDusk` | off | On, the bus pulls in at dawn and leaves at dusk (they move with the seasons), so there is time to get across a town to the stop. Off, it uses Arrival hour and Hours at the stop. |
