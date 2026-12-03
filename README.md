@@ -14,7 +14,7 @@ A Build 42 mod (id `MapToMapBus`). Buses run between towns and to any map you ha
 
 **Workshop.** Subscribe to [Map to Map Bus](https://steamcommunity.com/sharedfiles/filedetails/?id=3848342684) and to [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853). In the main menu, Mods, enable both, then start or continue a save. Enable the map mods you want to visit.
 
-**From this folder.** Copy `MapToMapBus` into `Zomboid/mods`. `python tools/install.py` copies it to `~/Zomboid/mods/MapToMapBus` (`--dest` for another folder, `--check` lists drift). Enable it the same way.
+**From this folder.** Copy `MapToMapBus` to `%USERPROFILE%\Zomboid\mods\MapToMapBus` on Windows or `~/Zomboid/mods/MapToMapBus` on Linux and macOS. The folder includes `MapToMapBus.jar`. With the game closed, `python tools/install.py` copies it to the default location. Use `--dest` for a different folder and `--check` to list differences. Enable both mods the same way.
 
 On a dedicated server, install this mod and ZombieBuddy on the server and on every player, Java included. List every map you want to travel between in the server's `Map=` line before the world starts. The mod does not add a map mid-game on a server. In single player it does, during the ride.
 
