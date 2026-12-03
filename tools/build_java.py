@@ -32,37 +32,69 @@ def check_hook_access(classes_dir: Path) -> list[str]:
     public: the class, and the method or field. Returns what isn't."""
     javap = shutil.which("javap")
     if not javap:
-        return ["javap not found on PATH: the hook access check cannot run (install a JDK)"]
+        raise FileNotFoundError("javap not found on PATH (install a JDK)")
+
     def dis(cls: str, flags: list[str]) -> str:
-        return subprocess.run([javap, *flags, "-cp", str(classes_dir), cls], capture_output=True, text=True).stdout
+        try:
+            result = subprocess.run(
+                [javap, *flags, "-cp", str(classes_dir), cls],
+                capture_output=True, text=True, check=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or "").strip()
+            message = f"javap failed for {cls} (exit {exc.returncode})"
+            if detail:
+                message += f": {detail}"
+            raise RuntimeError(message) from exc
+        if not result.stdout.strip():
+            raise RuntimeError(f"javap produced no output for {cls}")
+        return result.stdout
+
     hooks = []
     for f in classes_dir.rglob("*.class"):
         if b"me/zed_0xff/zombie_buddy/Patch" in f.read_bytes():
             hooks.append(f.relative_to(classes_dir).with_suffix("").as_posix().replace("/", "."))
-    refs = set()
-    for h in hooks:
-        code = dis(h, ["-c", "-p"])
-        for m in re.finditer(r"// (?:Method|Field|InterfaceMethod) (maptomapbus/[\w$]+)\.([\w$<>]+)", code):
-            refs.add((m.group(1).replace("/", "."), m.group(2)))
-        # checkcast, instanceof, new and class literals name the class alone.
-        for m in re.finditer(r"// class (maptomapbus/[\w$]+)", code):
-            refs.add((m.group(1).replace("/", "."), ""))
-        if "invokedynamic" in code:
-            refs.add((h, "<lambda or method reference in advice>"))
+    refs: dict[str, set[tuple[str, str]]] = {}
     problems = []
-    for cls, member in sorted(refs):
-        listing = dis(cls, ["-p"])
-        header = next((l for l in listing.splitlines() if re.search(r"\b(class|enum|interface)\s+" + re.escape(cls) + r"\b", l)), "")
-        if not header.lstrip().startswith("public"):
+    for hook in hooks:
+        code = dis(hook, ["-c", "-p"])
+        members = re.finditer(
+            r'// (?:Method|Field|InterfaceMethod) (?:(maptomapbus/[\w$/]+)\.)?"?([\w$<>]+)"?:(\S+)', code
+        )
+        for match in members:
+            owner, name, descriptor = match.groups()
+            # javap omits the owner for a member of the class being disassembled.
+            cls = owner.replace("/", ".") if owner else hook
+            refs.setdefault(cls, set()).add((name, descriptor))
+        # checkcast, instanceof, new and class literals name the class alone.
+        for match in re.finditer(r"// class (maptomapbus/[\w$/]+)", code):
+            refs.setdefault(match.group(1).replace("/", "."), set())
+        if "invokedynamic" in code:
+            problems.append(f"{hook}: advice uses invokedynamic, which the hook access check does not support")
+
+    for cls, members in sorted(refs.items()):
+        listing = dis(cls, ["-p", "-s"])
+        header = next((line for line in listing.splitlines()
+                       if re.search(r"\b(class|enum|interface)\s+" + re.escape(cls) + r"\b", line)), "")
+        if not header.lstrip().startswith("public "):
             problems.append(f"{cls} is not public")
-        if member.startswith("<lambda"):
-            problems.append(f"{cls}: advice uses a lambda or method reference, which compiles to a private method")
-            continue
-        if not member:
-            continue
-        decl = [l for l in listing.splitlines() if re.search(r"[\s.]" + re.escape(member) + r"(\(|;)", l)]
-        if decl and not any(l.strip().startswith("public") for l in decl):
-            problems.append(f"{cls}.{member} is not public")
+
+        # javap prints the JVM descriptor immediately below each declaration.
+        visibility = {}
+        for decl, descriptor in re.findall(r"^ {2}(\S[^\n]*)\n\s+descriptor: (\S+)$", listing, re.MULTILINE):
+            match = re.search(r"([\w.$]+)(?:\(.*|;)$", decl)
+            if match:
+                name = match.group(1)
+                if name == cls:
+                    name = "<init>"
+                visibility[name, descriptor] = decl.startswith("public ")
+
+        for name, descriptor in sorted(members):
+            member = f"{cls}.{name}:{descriptor}"
+            if (name, descriptor) not in visibility:
+                problems.append(f"could not resolve {member} in javap output")
+            elif not visibility[name, descriptor]:
+                problems.append(f"{member} is not public")
     return sorted(set(problems))
 
 
@@ -83,7 +115,11 @@ def main(argv: list[str] | None = None) -> int:
                             "-cp", str(args.zombiebuddy), "-d", tmp, *sources])
         if r.returncode:
             return r.returncode
-        problems = check_hook_access(Path(tmp))
+        try:
+            problems = check_hook_access(Path(tmp))
+        except (OSError, RuntimeError) as exc:
+            print(f"Could not check Java hook access: {exc}", file=sys.stderr)
+            return 1
         if problems:
             print("Hook code would fail inside the game's classes (IllegalAccessError):")
             for p in problems:
@@ -91,16 +127,20 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         OUT.parent.mkdir(parents=True, exist_ok=True)
         classes = sorted(Path(tmp).rglob("*.class"))
-        part = OUT.with_suffix(".jar.part")
-        # Fixed timestamps so a rebuild of the same sources gives the same jar.
-        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as jar:
-            info = zipfile.ZipInfo("META-INF/MANIFEST.MF", date_time=(1980, 1, 1, 0, 0, 0))
-            jar.writestr(info, "Manifest-Version: 1.0\r\nCreated-By: map-to-map-bus build_java.py\r\n\r\n")
-            for c in classes:
-                info = zipfile.ZipInfo(c.relative_to(tmp).as_posix(), date_time=(1980, 1, 1, 0, 0, 0))
-                info.compress_type = zipfile.ZIP_DEFLATED
-                jar.writestr(info, c.read_bytes())
-        os.replace(part, OUT)   # a failed build never leaves half a jar behind
+        # Stage outside the mod tree so an installer cannot copy a partial JAR.
+        staging = ROOT / "build"
+        staging.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="java-jar-", dir=staging) as output_dir:
+            part = Path(output_dir) / OUT.name
+            # Fixed timestamps so a rebuild of the same sources gives the same jar.
+            with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as jar:
+                info = zipfile.ZipInfo("META-INF/MANIFEST.MF", date_time=(1980, 1, 1, 0, 0, 0))
+                jar.writestr(info, "Manifest-Version: 1.0\r\nCreated-By: map-to-map-bus build_java.py\r\n\r\n")
+                for c in classes:
+                    info = zipfile.ZipInfo(c.relative_to(tmp).as_posix(), date_time=(1980, 1, 1, 0, 0, 0))
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    jar.writestr(info, c.read_bytes())
+            os.replace(part, OUT)   # a failed build never leaves half a jar behind
     print(f"built {OUT.relative_to(ROOT)} ({len(classes)} classes)")
     return 0
 

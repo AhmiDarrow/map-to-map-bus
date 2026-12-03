@@ -447,7 +447,7 @@ Events.OnTick.Add(function()
 			pcall(function() gone = known:isRemovedFromWorld() end)
 			if gone then known = nil end
 		end
-		if not parked or parked.line ~= v:getModData().MapToMapBusLine or (known and known ~= v) then
+		if not M.enabled() or not parked or parked.line ~= v:getModData().MapToMapBusLine or (known and known ~= v) then
 			removeBus(v)
 		else
 			M.parkedBuses[id] = v   -- a bus from the save, still in: this is its vehicle
@@ -582,7 +582,18 @@ local function updateStop(stop, minute, clearBay)
 end
 
 local function update()
-	if not M.enabled() then return end
+	if not M.enabled() then
+		if not ModData.exists("MapToMapBus") then return end
+		local buses = M.siteData().buses
+		local changed = false
+		for id in pairs(buses) do
+			removeBus(findBus(id))
+			buses[id] = nil
+			changed = true
+		end
+		if changed and isServer() then ModData.transmit("MapToMapBus") end
+		return
+	end
 	M.ensureAutoStops()
 	M.applyBooths()
 	local maps = M.loadedMaps()

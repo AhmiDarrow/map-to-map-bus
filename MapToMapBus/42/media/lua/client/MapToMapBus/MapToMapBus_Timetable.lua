@@ -76,10 +76,12 @@ local function stopNames(list, from)
 	return table.concat(names, ", ")
 end
 
-local function nextBusText(lineId)
+local function nextBusText(lineId, hasDestinations)
+	if not M.enabled() or not M.lineEnabled(lineId) or not hasDestinations then
+		return getText("IGUI_MapToMapBus_TT_Off")
+	end
 	local _, arrive, wait = M.schedule()
 	local interval = M.interval(lineId)
-	if not M.lineEnabled(lineId) then return getText("IGUI_MapToMapBus_TT_Off") end
 	if M.isBoarding(lineId) then
 		return getText("IGUI_MapToMapBus_TT_InNow", hourText(arrive + wait))
 	end
@@ -104,12 +106,15 @@ local function fareOf(lineId)
 	return getText("IGUI_MapToMapBus_FareRate", base .. " x " .. name, string.format("%.2f", perMile))
 end
 
--- Every stop on a line, whatever map it is on (the express: every hub).
-local function lineStops(lineId)
+-- Every reachable stop on a line (loaded, or addable in single player
+-- when the map is installed and enabled). The express is every reachable hub.
+-- Uninstalled or unenabled maps are left out; a line with none is omitted.
+local function lineStops(lineId, maps)
+	maps = maps or M.loadedMaps()
 	local out = {}
 	for _, id in ipairs(M.stopOrder) do
 		local s = M.stops[id]
-		if M.hasLine(s, lineId) then table.insert(out, s) end
+		if M.hasLine(s, lineId) and M.reach(s, maps) then table.insert(out, s) end
 	end
 	return out
 end
@@ -125,15 +130,16 @@ function M.timetableText(stop)
 		local line = M.lines[lineId]
 		local dests = M.destinations(stop, lineId)
 		add(N .. " <RGB:0.6,0.85,1> " .. line.name .. " <RGB:0.75,0.75,0.75> - " .. getText("IGUI_MapToMapBus_Route_" .. (line.kind or "any")) .. " <RGB:1,1,1> " .. N)
-		add(nextBusText(lineId) .. "  " .. getText("IGUI_MapToMapBus_Fare", fareOf(lineId)) .. N)
+		add(nextBusText(lineId, #dests > 0) .. "  " .. getText("IGUI_MapToMapBus_Fare", fareOf(lineId)) .. N)
 		add(#dests > 0 and getText("IGUI_MapToMapBus_TT_GoesTo", stopNames(dests, stop)) or getText("IGUI_MapToMapBus_TT_Nowhere"))
 		add(N)
 	end
 	add(N .. "* " .. getText("IGUI_MapToMapBus_TT_OtherMap") .. N)
 	add(N .. H .. getText("IGUI_MapToMapBus_TT_AllLines") .. N .. B)
+	local maps = M.loadedMaps()
 	for _, lineId in ipairs(M.lineOrder) do
 		local line = M.lines[lineId]
-		local all = lineStops(lineId)
+		local all = lineStops(lineId, maps)
 		if #all > 0 then
 			add(N .. " <RGB:0.6,0.85,1> " .. line.name .. " <RGB:1,1,1> " .. N .. stopNames(all) .. N)
 		end

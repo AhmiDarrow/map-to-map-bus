@@ -171,6 +171,8 @@ local function calm(p)
 	local clearing = trip.clearUntil and okT and nowT < trip.clearUntil
 	local CLEAR = math.max(0, tonumber(M.option("ArrivalClearRadius", 8)) or 8)
 	local doomed = {}
+	local maxCalmed = math.max(0, tonumber(M.option("CalmMax", 400)) or 400)
+	local calmedCount = trip.calmedCount or 0
 	for i = 0, list:size() - 1 do
 		local zed = list:get(i)
 		if clearing and zed and not zed:isDead() and math.abs(zed:getX() - px) < CLEAR and math.abs(zed:getY() - py) < CLEAR then
@@ -179,15 +181,19 @@ local function calm(p)
 		end
 		if zed and not zed:isDead() and math.abs(zed:getX() - px) < CALM_RADIUS and math.abs(zed:getY() - py) < CALM_RADIUS
 				and not (zed:hasModData() and zed:getModData().MapToMapBus) then
-			pcall(function() zed:setTarget(nil) end)
-			if not trip.calmed[zed] then
+			if trip.calmed[zed] ~= nil then
+				pcall(function() zed:setTarget(nil) end)
+			elseif calmedCount < maxCalmed then
+				pcall(function() zed:setTarget(nil) end)
 				local wasUseless = false
-				pcall(function() wasUseless = zed:isUseless() end)
+				pcall(function() wasUseless = zed:isUseless() == true end)
 				trip.calmed[zed] = wasUseless
+				calmedCount = calmedCount + 1
 				pcall(function() zed:setUseless(true) end)
 			end
 		end
 	end
+	trip.calmedCount = calmedCount
 	for _, zed in ipairs(doomed) do
 		if M.removeZombie then M.removeZombie(zed) else
 			pcall(function() zed:removeFromWorld() end)
@@ -201,7 +207,7 @@ local function release()
 	for zed, wasUseless in pairs(trip.calmed) do
 		pcall(function() zed:setUseless(wasUseless) end)
 	end
-	trip.calmed = nil
+	trip.calmed, trip.calmedCount = nil, nil
 end
 
 -- Put the rider at x,y,z. On a server the server moves them (as an admin
@@ -241,14 +247,17 @@ local function startGrace(p)
 	local secs = tonumber(M.option("ArrivalGraceSeconds", 10)) or 10
 	local now = nowMs()
 	-- The bus honks that it's in (on a server the server does it, on "landed").
-	if not isClient() and M.arrivalHorn then pcall(M.arrivalHorn, trip.stop.id) end
+	if isClient() then
+		sendClientCommand(p, M.MOD_ID, "landed", { playerNum = p:getPlayerNum() })
+	elseif M.arrivalHorn then
+		pcall(M.arrivalHorn, trip.stop.id)
+	end
 	if secs <= 0 or not now then return stopTrip(p) end
 	-- Keep the zombies already calmed while the screen was up: release() must
 	-- give each one back its own state, or it would stand idle for good.
 	trip.phase, trip.t, trip.graceEnd = "grace", 0, now + secs * 1000
 	-- The rider steps off now: 10 more seconds of clearing round them.
 	trip.clearUntil = now + (tonumber(M.option("StepOffClearSeconds", 10)) or 10) * 1000
-	if isClient() then sendClientCommand(p, M.MOD_ID, "landed", { playerNum = p:getPlayerNum() }) end
 	trip.calmed = trip.calmed or {}
 	calm(p)
 	HaloTextHelper.addGoodText(p, getText("IGUI_MapToMapBus_Grace", secs))
@@ -816,7 +825,7 @@ Events.OnGameStart.Add(guard)
 
 -- "The bus is here" -------------------------------------------------------
 
-local announced = {}
+local announced = {}  -- stop id -> line id -> most recent service day
 
 Events.EveryOneMinute.Add(function()
 	if not M.enabled() or M.option("Announce", true) == false then return end
@@ -824,13 +833,14 @@ Events.EveryOneMinute.Add(function()
 	if not player or trip then return end
 	local stop = M.stopNear(player:getX(), player:getY())
 	if not stop then return end
+	local days = announced[stop.id] or {}
+	announced[stop.id] = days
+	-- One announcement per boarding window, even when it runs past midnight.
+	local _, arrive = M.schedule()
+	local windowDay = M.dayIndex() - (M.hour() < arrive and 1 or 0)
 	for _, lineId in ipairs(M.linesAt(stop)) do
-		-- One announcement per boarding window, even when it runs past midnight.
-		local _, arrive = M.schedule()
-		local windowDay = M.dayIndex() - (M.hour() < arrive and 1 or 0)
-		local key = stop.id .. ":" .. lineId .. ":" .. windowDay
-		if M.isBoarding(lineId) and #M.destinations(stop, lineId) > 0 and not announced[key] then
-			announced[key] = true
+		if days[lineId] ~= windowDay and M.isBoarding(lineId) and #M.destinations(stop, lineId) > 0 then
+			days[lineId] = windowDay
 			HaloTextHelper.addGoodText(player, getText("IGUI_MapToMapBus_Here", M.lines[lineId].name))
 		end
 	end

@@ -120,13 +120,49 @@ local function openTicket(player)
 	return nil
 end
 
+-- Return the unpaid balance so a failed or partial insertion can be retried.
 local function giveBack(player, t)
-	if t.count <= 0 then return end
-	local inv = player:getInventory()
-	for _ = 1, t.count do
-		local item = inv:AddItem(t.item)
-		if item and isServer() then pcall(sendAddItemToContainer, inv, item) end
+	local ok, inv = pcall(function() return player:getInventory() end)
+	if not ok or not inv then return t.count end
+	for remaining = t.count, 1, -1 do
+		local added, item = pcall(function() return inv:AddItem(t.item) end)
+		if not added or not item then return remaining end
+		if isServer() then pcall(sendAddItemToContainer, inv, item) end
 	end
+	return 0
+end
+
+local function refundKey(player)
+	return (isServer() and usernameOf(player)) or riderKey(player)
+end
+
+local function holdRefund(player, item, count)
+	if count <= 0 then return end
+	local held = ModData.getOrCreate("MapToMapBusRefunds")
+	local key = refundKey(player)
+	held[key] = held[key] or {}
+	table.insert(held[key], { item = item, count = count })
+end
+
+local function payHeldRefund(player, held)
+	if not player then return end
+	local key = refundKey(player)
+	local list = held[key]
+	if not list then return end
+	local unpaid = {}
+	for _, refund in ipairs(list) do
+		local remaining = giveBack(player, refund)
+		local paid = refund.count - remaining
+		if paid > 0 then
+			print("[MapToMapBus] ticket office: held refund paid to " .. who(player)
+				.. " (" .. paid .. " x " .. refund.item .. ")")
+		end
+		if remaining > 0 then
+			refund.count = remaining
+			table.insert(unpaid, refund)
+		end
+	end
+	held[key] = #unpaid > 0 and unpaid or nil
 end
 
 -- A command flood from one client is ignored (and said once a minute).
@@ -292,9 +328,11 @@ local function closeTicket(player, key, t, refund, why)
 	if t.departure and not t.departed then leaveDeparture(key, t) end
 	if protected[key] then protectRider(protected[key].player or player, false) end
 	if refund and not t.arrived and player then
-		giveBack(player, t)
+		local remaining = giveBack(player, t)
+		holdRefund(player, t.item, remaining)
 		print("[MapToMapBus] ticket office: ticket " .. t.id .. " refunded to " .. who(player) .. " ("
-			.. t.count .. " x " .. t.item .. ")" .. (why and (", " .. why) or ""))
+			.. (t.count - remaining) .. " x " .. t.item .. ")" .. (remaining > 0 and (", held " .. remaining) or "")
+			.. (why and (", " .. why) or ""))
 	else
 		print("[MapToMapBus] ticket office: ticket " .. t.id .. " closed for " .. who(player)
 			.. (t.arrived and ", who got there" or ", no refund") .. (why and (", " .. why) or ""))
@@ -344,7 +382,8 @@ local function onTicket(command, player, args)
 	local t = tickets[key]
 	if not t or t.id ~= args.ticket then return end
 	local now = nowMs()
-	closeTicket(player, key, t, command == "refund" and now - t.at < ticketMs() and refundOwed(player, t, now))
+	local expired = now - t.at >= ticketMs()
+	closeTicket(player, key, t, command == "refund" and (expired or refundOwed(player, t, now)))
 end
 
 local function clearRadius()
@@ -459,35 +498,22 @@ Events.EveryOneMinute.Add(function()
 				closeTicket(t.player, key, t, false, "lapsed")
 			elseif here and not here[t.player] then
 				-- Gone before arriving: the fare waits for them (paid when next seen).
-				local name = usernameOf(t.player)
-				if name then
-					local held = ModData.getOrCreate("MapToMapBusRefunds")
-					held[name] = held[name] or {}
-					table.insert(held[name], { item = t.item, count = t.count })
-				end
+				holdRefund(t.player, t.item, t.count)
 				closeTicket(t.player, key, t, false, "lapsed before arriving; refund held for the rider")
 			else
 				closeTicket(t.player, key, t, true, "lapsed before arriving")
 			end
 		end
 	end
-	if not isServer() then return end
 	local held = ModData and ModData.exists("MapToMapBusRefunds") and ModData.get("MapToMapBusRefunds") or nil
 	if held then
-		for i = 0, players:size() - 1 do
-			local p = players:get(i)
-			local name = usernameOf(p)
-			local list = name and held[name]
-			if list then
-				held[name] = nil
-				for _, r in ipairs(list) do
-					local ok = pcall(giveBack, p, r)
-					print("[MapToMapBus] ticket office: held refund " .. (ok and "paid" or "FAILED") .. " to " .. who(p)
-						.. " (" .. tostring(r.count) .. " x " .. tostring(r.item) .. ")")
-				end
-			end
+		if players then
+			for i = 0, players:size() - 1 do payHeldRefund(players:get(i), held) end
+		elseif getNumActivePlayers then
+			for i = 0, getNumActivePlayers() - 1 do payHeldRefund(getSpecificPlayer(i), held) end
 		end
 	end
+	if not isServer() then return end
 	for key, state in pairs(protected) do
 		if not here[state.player] then   -- left mid-ride: their zombies go back to normal
 			release(state)
@@ -598,11 +624,14 @@ local function onClientCommand(module, command, player, args)
 	if dx * dx + dy * dy > r * r then return deny(player, "IGUI_MapToMapBus_TooFar", args) end
 	local key = riderKey(player)
 	local old = tickets[key]
-	if old and old.player ~= player then
-		-- A ticket from before the rider dropped and came back: settle it.
-		closeTicket(player, key, old, true, "the rider left mid-ride")
-	elseif openTicket(player) then
-		return deny(player, "IGUI_MapToMapBus_AlreadyRiding", args)
+	if old then
+		if old.player ~= player then
+			closeTicket(player, key, old, true, "the rider left mid-ride")
+		elseif nowMs() - old.at >= ticketMs() then
+			closeTicket(player, key, old, true, "lapsed before buying another ticket")
+		else
+			return deny(player, "IGUI_MapToMapBus_AlreadyRiding", args)
+		end
 	end
 	if not takeFare(player, args.line, from, to) then return deny(player, "IGUI_MapToMapBus_NoFare", args) end
 	nextTicket = nextTicket + 1
@@ -633,6 +662,29 @@ end
 
 Events.OnClientCommand.Add(onClientCommand)
 
+-- Only loaded origins can board; an addable map can still be a destination.
+local function newsStopCount(lineId, maps)
+	local origins, destinations = {}, {}
+	for _, id in ipairs(M.stopOrder) do
+		local stop = M.stops[id]
+		if M.hasLine(stop, lineId) then
+			local reach = M.reach(stop, maps)
+			if reach then table.insert(destinations, stop) end
+			if reach == "loaded" then table.insert(origins, stop) end
+		end
+	end
+	local count = 0
+	for _, from in ipairs(origins) do
+		for _, to in ipairs(destinations) do
+			if M.routes(from, to, lineId) then
+				count = count + 1
+				break
+			end
+		end
+	end
+	return count
+end
+
 -- Bus news: when a line's bus pulls in, every player hears of it, once per
 -- visit (remembered in the save, so a reload doesn't say it again).
 local function news()
@@ -642,19 +694,19 @@ local function news()
 	local windowDay = M.dayIndex() - (M.hour() < arrive and 1 or 0)
 	local said = ModData.getOrCreate("MapToMapBus")
 	said.news = said.news or {}
+	local maps
 	for _, lineId in ipairs(M.lineOrder) do
 		if M.lineEnabled(lineId) and M.isBoarding(lineId) and said.news[lineId] ~= windowDay then
-			said.news[lineId] = windowDay
-			local n, maps = 0, M.loadedMaps()
-			for _, id in ipairs(M.stopOrder) do
-				local s = M.stops[id]
-				if M.hasLine(s, lineId) and M.reach(s, maps) then n = n + 1 end
-			end
-			local args = { line = lineId, ["until"] = arrive + wait, stops = n }
-			if isServer() then
-				sendServerCommand(M.MOD_ID, "news", args)
-			else
-				triggerEvent("OnServerCommand", M.MOD_ID, "news", args)
+			maps = maps or M.loadedMaps()
+			local count = newsStopCount(lineId, maps)
+			if count > 0 then
+				local args = { line = lineId, ["until"] = arrive + wait, stops = count }
+				if isServer() then
+					sendServerCommand(M.MOD_ID, "news", args)
+				else
+					triggerEvent("OnServerCommand", M.MOD_ID, "news", args)
+				end
+				said.news[lineId] = windowDay
 			end
 		end
 	end

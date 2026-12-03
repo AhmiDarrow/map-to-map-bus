@@ -172,6 +172,16 @@ def test_booth_and_bus():
     h.check(str(e("MapToMapBus.objectStop(OURS).id")) == "tv_depot", "a booth tile knows its stop")
 
 
+def test_disabling_service_clears_the_parked_bus():
+    lua, _ = world()
+    e = lua.eval
+    lua.execute("setClock(9, 0, 10); fire('EveryOneMinute')")
+    h.check(e("#VEHICLES") == 1, "a bus is parked before disabling service")
+    lua.execute("SandboxVars.MapToMapBus.Enabled = false; fire('EveryOneMinute')")
+    h.check(e("#VEHICLES") == 0 and e("ModData.getOrCreate('MapToMapBus').buses.tv_depot") is None
+            and e("countOurs()") == 6, "disabling service clears the bus and its save record and keeps the booth")
+
+
 def test_arrival_puts_up_booth_and_bus_at_once():
     lua, _ = world()
     e = lua.eval

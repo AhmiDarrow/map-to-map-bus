@@ -1229,6 +1229,262 @@ def test_news_and_timetable():
     check("IGUI_MapToMapBus_News Megabust 12:00 4" in text, "the latest bus news shows in the timetable")
 
 
+def _load_timetable(lua, req):
+    lua.execute("""
+        ISCollapsableWindow = { derive = function() return {} end }
+        ISRichTextPanel = {}
+        function getText(k, a, b, c) return k .. (a and (' ' .. tostring(a)) or '') .. (b and (' ' .. tostring(b)) or '') .. (c and (' ' .. tostring(c)) or '') end
+        function getScriptManager() return { FindItem = function() return { getDisplayName = function() return 'Money' end } end } end
+        function getNumActivePlayers() return 0 end
+        HaloTextHelper = {}""")
+    src = (LUA / "client" / "MapToMapBus" / "MapToMapBus_Timetable.lua").read_text(encoding="utf-8")
+    lua.execute(src.replace('require "ISUI/ISCollapsableWindow"', "").replace('require "ISUI/ISRichTextPanel"', ""))
+
+
+def test_timetable_inactive_service():
+    lua, req = runtime()
+    load_all(lua, req)
+    _load_timetable(lua, req)
+    lua.execute("setClock(9, 1, 10)")
+    timetable = "MapToMapBus.timetableText(MapToMapBus.stops.ky_louisville)"
+    text = lua.eval(timetable)
+    express = text.split("Doxson Sprint", 1)[1].split("<RGB:0.6,0.85,1>", 1)[0]
+    check("IGUI_MapToMapBus_TT_Off" in express and "IGUI_MapToMapBus_TT_Nowhere" in express,
+          "the express is inactive at a stop with no reachable express destinations")
+    check("IGUI_MapToMapBus_TT_InNow" in text, "local buses with destinations are still boarding")
+
+    lua.execute("SandboxVars.MapToMapBus.Enabled = false")
+    text = lua.eval(timetable)
+    check("IGUI_MapToMapBus_TT_Off" in text and "IGUI_MapToMapBus_TT_InNow" not in text,
+          "the master switch clears boarding messages")
+    lua.execute("setClock(9, 1, 13)")
+    check("IGUI_MapToMapBus_TT_Next" not in lua.eval(timetable),
+          "the master switch also clears next-bus messages after the boarding window")
+    lua.execute("SandboxVars.MapToMapBus.Enabled = true")
+    check("IGUI_MapToMapBus_TT_Next" in lua.eval(timetable),
+          "restoring service brings back the next-bus schedule")
+
+
+def test_news_requires_a_rideable_route():
+    lua, req = runtime()
+    lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Springfield, Missouri' }} }}")
+    lua.execute("""
+        MapToMapBusJava = { check = function() return '' end }
+        local store = {}
+        function getOnlinePlayers() return List({}) end
+        ModData = {
+            getOrCreate = function(key) store[key] = store[key] or {} return store[key] end,
+            exists = function(key) return store[key] ~= nil end,
+        }
+        function sendServerCommand(module, command, args)
+            table.insert(SENT, { module = module, command = command, args = args })
+        end
+    """)
+    load_all(lua, req)
+    e = lua.eval
+    lua.execute("setClock(9, 1, 10); SandboxVars.MapToMapBus.LocalLines = false; fire('EveryOneMinute')")
+    news = {str(x.args.line): x.args.stops for x in e("SENT").values() if x.command == "news"}
+    check(news == {"DoxsonSprint": 1, "Megabust": 1},
+          "single-player news counts the loaded origins with destinations on an addable map")
+
+    lua.execute("function isServer() return true end; setClock(9, 2, 10); SENT = {}; fire('EveryOneMinute')")
+    check(not [x for x in e("SENT").values() if x.command == "news"],
+          "a Kentucky-only server skips routes without destinations and disabled local service")
+
+    lua.execute("LOTS = List({ 'Muldraugh, KY', 'Springfield, Missouri' }); fire('EveryOneMinute')")
+    news = {str(x.args.line): x.args.stops for x in e("SENT").values() if x.command == "news"}
+    check(news == {"DoxsonSprint": 2, "Megabust": 2},
+          "a route can be announced once its destinations become reachable in the same window")
+
+
+def test_stop_announcements_follow_each_service_day():
+    lua, req = runtime()
+    load_all(lua, req, "{ BusNews = false, ArrivalHour = 21, WaitHours = 5, Trailwaze = false }")
+    _load_timetable(lua, req)
+    lua.execute("""
+        ISUIElement = { derive = function() return {} end }
+        HALOS = {}
+        function HaloTextHelper.addGoodText(_, text) table.insert(HALOS, text) end
+        STOP = MapToMapBus.stops.ky_louisville
+        function getPlayer()
+            return { getX = function() return STOP.x end, getY = function() return STOP.y end }
+        end
+    """)
+    src = (LUA / "client" / "MapToMapBus" / "MapToMapBus_Client.lua").read_text(encoding="utf-8")
+    lua.execute(src.replace('require "MapToMapBus/MapToMapBus_Timetable"', "").replace('require "ISUI/ISUIElement"', ""))
+    e = lua.eval
+    lua.execute("setClock(9, 0, 23); fire('EveryOneMinute'); fire('EveryOneMinute')")
+    check(list(e("HALOS").values()) == ["IGUI_MapToMapBus_Here Slow Hound"],
+          "the client announces a line only once at a stop in a boarding window")
+
+    lua.execute("setClock(9, 1, 1); fire('EveryOneMinute')")
+    check(e("#HALOS") == 1, "a boarding window crossing midnight still gets one announcement")
+
+    lua.execute("setClock(9, 1, 21); fire('EveryOneMinute')")
+    check(e("#HALOS") == 2, "the next service day gets a new announcement")
+
+    lua.execute("SandboxVars.MapToMapBus.Trailwaze = true; fire('EveryOneMinute')")
+    check(list(e("HALOS").values())[2:] == ["IGUI_MapToMapBus_Here Trailwaze"],
+          "another line at the same stop gets its own announcement")
+    lua.execute("STOP = MapToMapBus.stops.ky_muldraugh; fire('EveryOneMinute')")
+    check(list(e("HALOS").values())[3:] == ["IGUI_MapToMapBus_Here Slow Hound"],
+          "the same line at another stop gets its own announcement")
+
+
+def test_expired_tickets_and_partial_refunds():
+    lua, req = runtime()
+    lua.execute("""
+        function isServer() return true end
+        NOW = 1000
+        function getTimestampMs() return NOW end
+        local store = {}
+        ModData = {
+            getOrCreate = function(key) store[key] = store[key] or {} return store[key] end,
+            exists = function(key) return store[key] ~= nil end,
+            get = function(key) return store[key] end,
+        }
+        P = makePlayer(10624, 9885, 100)
+        function P:getUsername() return 'rider' end
+        function P:getOnlineID() return 1 end
+        function getOnlinePlayers() return List({P}) end
+        function board()
+            fire('OnClientCommand', 'MapToMapBus', 'ride', P,
+                {from='ky_muldraugh', to='ky_louisville', line='SlowHound', playerNum=0})
+        end
+    """)
+    load_all(lua, req, "{ TicketMinutes = 1, BusNews = false }")
+    e = lua.eval
+    lua.execute("board(); NOW = 61001; board()")
+    check(e("P:money()") == 88, "a replacement purchase refunds the old expired fare before charging again")
+
+    lua.execute("""
+        INV = P:getInventory()
+        ADD = INV.AddItem
+        local available = 1
+        function INV:AddItem(item)
+            if available == 0 then return nil end
+            available = available - 1
+            return ADD(self, item)
+        end
+        NOW = 121002
+        fire('EveryOneMinute')
+    """)
+    check(e("P:money()") == 89 and e("ModData.get('MapToMapBusRefunds').rider[1].count") == 11,
+          "a partial refund keeps just the unpaid amount")
+    lua.execute("INV.AddItem = ADD; fire('EveryOneMinute'); fire('EveryOneMinute')")
+    check(e("P:money()") == 100 and e("ModData.get('MapToMapBusRefunds').rider") is None,
+          "the unpaid amount is delivered once when inventory insertion works again")
+
+
+def test_arrival_horn_and_single_player_calm():
+    lua, req = runtime()
+    load_all(lua, req, "{ BusNews = false, CalmMax = 0, ArrivalGraceSeconds = 0 }")
+    _load_timetable(lua, req)
+    lua.execute("""
+        ISUIElement = { derive = function() return {} end }
+        function getTimestampMs() return 1000 end
+        COMMANDS = {}
+        function sendClientCommand(_, _, command) table.insert(COMMANDS, command) end
+        P = makePlayer(1, 1, 0)
+        function P:getPlayerNum() return 0 end
+        local function zombie()
+            return {
+                useless = false, targetsCleared = 0,
+                getX = function() return 1 end, getY = function() return 1 end,
+                isDead = function() return false end, hasModData = function() return false end,
+                isUseless = function(self) return self.useless end,
+                setUseless = function(self, value) self.useless = value end,
+                setTarget = function(self) self.targetsCleared = self.targetsCleared + 1 end,
+            }
+        end
+        Z1, Z2 = zombie(), zombie()
+        function getCell() return { getZombieList = function() return List({Z1, Z2}) end } end
+        function upvalue(fn, wanted)
+            local i = 1
+            while true do
+                local name, value = debug.getupvalue(fn, i)
+                assert(name, wanted)
+                if name == wanted then return value, i end
+                i = i + 1
+            end
+        end
+    """)
+    src = (LUA / "client" / "MapToMapBus" / "MapToMapBus_Client.lua").read_text(encoding="utf-8")
+    lua.execute(src.replace('require "MapToMapBus/MapToMapBus_Timetable"', "").replace('require "ISUI/ISUIElement"', ""))
+    lua.execute("""
+        local handlers = Events.OnServerCommand.list
+        local depart = upvalue(handlers[#handlers], 'depart')
+        local finish = upvalue(depart, 'finish')
+        START_GRACE = upvalue(finish, 'startGrace')
+        CALM = upvalue(START_GRACE, 'calm')
+        RELEASE = upvalue(upvalue(START_GRACE, 'stopTrip'), 'release')
+        local _, slot = upvalue(CALM, 'trip')
+        debug.setupvalue(CALM, slot, {calmed = {}, ticket = 1})
+        CALM(P)
+    """)
+    e = lua.eval
+    check(e("not Z1.useless and not Z2.useless and Z1.targetsCleared + Z2.targetsCleared == 0"),
+          "zero CalmMax preserves zombie activity and targets")
+    lua.execute("SandboxVars.MapToMapBus.CalmMax = 1; CALM(P); CALM(P)")
+    check(e("Z1.useless and not Z2.useless and Z2.targetsCleared == 0"),
+          "repeated calming respects the cap")
+    lua.execute("RELEASE()")
+    check(e("not Z1.useless"), "repeated calming preserves the zombie's original active state")
+
+    lua.execute("function isClient() return true end; START_GRACE(P)")
+    check(list(e("COMMANDS").values()) == ["landed", "protect", "done"],
+          "zero multiplayer grace still announces arrival before closing the ticket")
+
+
+def _all_lines_section(text):
+    parts = str(text).split("IGUI_MapToMapBus_TT_AllLines")
+    return parts[-1] if len(parts) > 1 else ""
+
+
+def test_timetable_route_list_filters():
+    """Every line's route lists only loaded or (in single player) enabled maps."""
+    lua, req = runtime()
+    load_all(lua, req)
+    e = lua.eval
+    _load_timetable(lua, req)
+    lua.execute("setClock(9, 1, 10)")
+    # A line whose only stop is on a map that is not loaded or enabled must be omitted.
+    lua.execute("""
+        MapToMapBus.addLine{ id = 'GhostLine', name = 'Ghost Line', kind = 'any' }
+        MapToMapBus.addStop{ id = 'ghost_stop', name = 'Ghost Stop', map = 'GhostMap', x = 1, y = 1, lines = { 'GhostLine' } }
+    """)
+    section = _all_lines_section(e("MapToMapBus.timetableText(MapToMapBus.stops['ky_louisville'])"))
+    check("Louisville, KY" in section and "Muldraugh, KY" in section,
+          "loaded Kentucky stops stay on Every line's route")
+    check("Park Central Square" not in section and "Battlefield, MO" not in section and "Springfield, MO" not in section,
+          "Springfield stops are omitted when that map is not loaded or enabled")
+    check("Testville Depot" not in section and "Testville North" not in section,
+          "an unenabled map's stops are omitted from the route list")
+    check("Ghost Line" not in section and "Ghost Stop" not in section,
+          "a line with no reachable stops is omitted cleanly")
+
+    # Single player, map enabled but not yet mounted: those stops are addable and listed.
+    lua, req = runtime()
+    lua.execute(f"GROUPS = {{ {KY_GROUP}, {{ 'Springfield, Missouri' }} }}")
+    lua.execute("MapToMapBusJava = { check = function() return '' end }")
+    load_all(lua, req)
+    e = lua.eval
+    _load_timetable(lua, req)
+    lua.execute("setClock(9, 1, 10)")
+    section = _all_lines_section(e("MapToMapBus.timetableText(MapToMapBus.stops['ky_louisville'])"))
+    check("Park Central Square" in section and "Battlefield, MO" in section,
+          "in single player, an enabled but not-yet-loaded map still appears on the route list")
+    check("Testville Depot" not in section, "a map that is not enabled still does not appear")
+
+    # Multiplayer cannot live-mount: enabled-but-unloaded stops drop off the list.
+    lua.execute("function isServer() return true end")
+    section = _all_lines_section(e("MapToMapBus.timetableText(MapToMapBus.stops['ky_louisville'])"))
+    check("Park Central Square" not in section and "Battlefield, MO" not in section,
+          "on a server, only loaded maps appear on the route list")
+    check("Louisville, KY" in section and "Muldraugh, KY" in section,
+          "loaded Kentucky stops remain listed on a server")
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
