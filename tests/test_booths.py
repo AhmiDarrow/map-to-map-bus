@@ -353,12 +353,13 @@ def test_registered_spot():
     # A spot 30 tiles from the stop, on open ground with its bay on the street.
     lua.execute("""MapToMapBus.addStop{ id = 'tv_fixed', name = 'Fixed', map = 'Testville', x = 51700, y = 47552,
         lines = { 'SlowHound' }, booth = { x = 51699, y = 47551, f = 'S' } }
-        PLAYER.getX = function() return 51700 end""")
+        PLAYER.getX = function() return 51700 end
+        getCell():getGridSquare(51700, 47552, 0).movers = { PLAYER }""")
     h.check(e("MapToMapBus.stops.tv_fixed.boothAt.x") == 51699 and e("MapToMapBus.stops.tv_fixed.booth") is None,
             "addStop keeps a registered booth spot apart from the standing booth")
     lua.execute("setClock(9, 0, 10); fire('EveryOneMinute')")
     b = e("ModData.getOrCreate('MapToMapBus').booths.tv_fixed")
-    h.check(b is not None and (b.x, b.y, str(b.f)) == (51699, 47551, "S"), "the booth goes exactly on the registered spot")
+    h.check(b is not None and (b.x, b.y, str(b.f)) == (51699, 47551, "S"), "the booth goes on the registered spot even when a rider is already on its kerb")
     # A registered spot that is blocked falls back to a search.
     lua.execute("""MapToMapBus.addStop{ id = 'tv_blocked', name = 'Blocked', map = 'Testville', x = 51680, y = 47552,
         lines = { 'SlowHound' }, booth = { x = 51740, y = 47540, f = 'S' } }

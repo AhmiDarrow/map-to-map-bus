@@ -196,9 +196,10 @@ local function fixedSite(stop)
 	for dy = s[2], s[4] do
 		for dx = s[1], s[3] do
 			local sq = cell:getGridSquare(b.x + dx, b.y + dy, z)
-			local bay = bayHas(L, dx, dy)
-			if not openGround(sq, z, bay, stop.id) then
-				if sq and not bay and sq:getMovingObjects():size() > 0 and openGround(sq, z, true, stop.id) then return nil, "wait" end
+			-- A rider can land on the non-solid kerb before the booth is placed.
+			local canBeOccupied = bayHas(L, dx, dy) or (dx == L.kerb[1] and dy == L.kerb[2])
+			if not openGround(sq, z, canBeOccupied, stop.id) then
+				if sq and not canBeOccupied and sq:getMovingObjects():size() > 0 and openGround(sq, z, true, stop.id) then return nil, "wait" end
 				print("[MapToMapBus] the registered booth spot for " .. stop.id .. " is blocked at "
 					.. (b.x + dx) .. "," .. (b.y + dy) .. "; looking nearby instead")
 				return nil

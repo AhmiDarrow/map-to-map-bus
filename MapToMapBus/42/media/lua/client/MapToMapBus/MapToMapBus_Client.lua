@@ -475,12 +475,12 @@ local function depart(player, stop, line, from, ticket, leaveIn)
 	-- From here the ride's own tick ends it, whatever happens below.
 	Events.OnTick.Add(onTick)
 	if java then
-		-- The ride screen gets its words now, in the player's language.
+		-- The translator requires arguments. Pass the tokens Java fills as the ride advances.
 		if MapToMapBusJava.rideWords then
-			pcall(MapToMapBusJava.rideWords, getText("IGUI_MapToMapBus_RS_Now"), getText("IGUI_MapToMapBus_RS_Riding"),
-				getText("IGUI_MapToMapBus_RS_To"), getText("IGUI_MapToMapBus_RS_Boarding"), getText("IGUI_MapToMapBus_RS_Road"),
-				getText("IGUI_MapToMapBus_RS_Pulling"), getText("IGUI_MapToMapBus_RS_Back"), getText("IGUI_MapToMapBus_RS_LeftH"),
-				getText("IGUI_MapToMapBus_RS_LeftM"))
+			pcall(MapToMapBusJava.rideWords, getText("IGUI_MapToMapBus_RS_Now"), getText("IGUI_MapToMapBus_RS_Riding", "%1"),
+				getText("IGUI_MapToMapBus_RS_To", "%1"), getText("IGUI_MapToMapBus_RS_Boarding", "%1"), getText("IGUI_MapToMapBus_RS_Road", "%1"),
+				getText("IGUI_MapToMapBus_RS_Pulling", "%1"), getText("IGUI_MapToMapBus_RS_Back"), getText("IGUI_MapToMapBus_RS_LeftH", "%1", "%2"),
+				getText("IGUI_MapToMapBus_RS_LeftM", "%1"))
 		end
 		-- The stops' own names ("Louisville, KY"), not their maps' titles: all of
 		-- vanilla Kentucky is one map called "Muldraugh, KY".
