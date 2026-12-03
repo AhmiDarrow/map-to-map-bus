@@ -65,7 +65,7 @@ public final class ZoneImport {
                 long read = System.currentTimeMillis() - t0;
                 if (recs != null) {
                     try {
-                        register(metaGrid, dir, recs, live, read);
+                        register(metaGrid, mf, dir, recs, live, read);
                         continue;
                     } catch (Throwable t) {
                         // Missing game method (another game version?): Lua does it instead.
@@ -83,7 +83,8 @@ public final class ZoneImport {
 
     // ---------- registering, as metazoneHandler.lua does
 
-    private static void register(Object metaGrid, String dir, List<ZoneFile.Rec> recs, boolean live, long readMs) throws Exception {
+    private static void register(Object metaGrid, Object mapFiles, String dir, List<ZoneFile.Rec> recs, boolean live,
+            long readMs) throws Exception {
         long t0 = System.currentTimeMillis();
         Object world = Game.world();
         Class<?> tableCls = Game.cls("se.krka.kahlua.vm.KahluaTable");
@@ -102,10 +103,15 @@ public final class ZoneImport {
         Tables tables = new Tables();
 
         Set<Long> stalls = vehicleKeys(metaGrid);
-        int n = 0, dupes = 0, failed = 0;
+        int n = 0, dupes = 0, failed = 0, outside = 0;
+        ImportBounds bounds = live ? ImportBounds.fromMapFiles(mapFiles) : null;
         List<ZoneFile.Rec> basements = new ArrayList<>();
         for (ZoneFile.Rec v : recs) {
             String type = v.type;
+            if (bounds != null && !bounds.intersects(v)) {
+                outside++;
+                continue;
+            }
             try {
                 if (EVERY_LOAD.contains(type)) {
                     if (!live) continue;
@@ -152,27 +158,71 @@ public final class ZoneImport {
                     regGeometry.invoke(metaGrid, v.name, type, v.z, v.geometry, tables.points(v.points), tables.of(p));
                 } else if (type.equals("WorldGen")) {
                     regWorldGen.invoke(metaGrid, v.name, type, v.x, v.y, v.z, v.w, v.h, tables.of(v.properties));
-                } else {
-                    if ((type.equals("ParkingStall") || type.equals("Vehicle")) && !stalls.add(rectKey(v.x, v.y, v.w, v.h))) {
+                } else if (type.equals("ParkingStall") || type.equals("Vehicle")) {
+                    if (!stalls.add(rectKey(v.x, v.y, v.w, v.h))) {
                         dupes++;
                         continue;
                     }
                     Object vz = regVehicle.invoke(world, v.name, type, v.x, v.y, v.z, v.w, v.h, tables.of(v.properties));
                     if (vz == null) regZone.invoke(world, v.name, type, v.x, v.y, v.z, v.w, v.h);
+                } else {
+                    regZone.invoke(world, v.name, type, v.x, v.y, v.z, v.w, v.h);
                 }
                 n++;
             } catch (Throwable t) {
                 if (failed++ < 5) Log.info("zone " + type + " at " + v.x + "," + v.y + " in " + dir + ": " + t);
             }
         }
-        if (live) n += everyLoadFiles(world, dir, regRoomTone, regSpawnOrigin, tables);
+        if (live) n += everyLoadFiles(world, dir, regRoomTone, regSpawnOrigin, tables, bounds);
         for (ZoneFile.Rec v : basements) {
             if (Game.callLua("MapToMapBus_RegisterBasement", dir, v.name, v.type, (double) v.x, (double) v.y, (double) v.z,
                     (double) v.w, (double) v.h, tables.of(v.properties))) n++;
         }
         Log.info("imported " + n + " zones for " + dir + (live ? " (live mount)" : "") + " in " + (System.currentTimeMillis() - t0)
                 + " ms on the game thread (reading: " + readMs + " ms waited); " + dupes + " duplicate parking stalls dropped"
+                + (outside > 0 ? "; " + outside + " outside the mounted map skipped" : "")
                 + (failed > 0 ? "; " + failed + " failed" : ""));
+    }
+
+    // Live mounts can ship the complete zone files with only a subset of the map's
+    // cells. Avoid work the running world cannot use. Preserve geometry crossing
+    // the edge and the margin IsoMetaGrid allows beyond its 256-tile cells.
+    record ImportBounds(double minX, double minY, double maxX, double maxY) {
+        private static final int CELL_TILES = 256;
+        private static final int ENGINE_MARGIN = 100;
+
+        static ImportBounds fromMapFiles(Object mapFiles) throws Exception {
+            return fromCells(Game.intField(mapFiles, "minX"), Game.intField(mapFiles, "minY"),
+                    Game.intField(mapFiles, "maxX"), Game.intField(mapFiles, "maxY"));
+        }
+
+        static ImportBounds fromCells(int minX, int minY, int maxX, int maxY) {
+            return new ImportBounds(minX * (double) CELL_TILES - ENGINE_MARGIN, minY * (double) CELL_TILES - ENGINE_MARGIN,
+                    (maxX + 1.0) * CELL_TILES + ENGINE_MARGIN, (maxY + 1.0) * CELL_TILES + ENGINE_MARGIN);
+        }
+
+        boolean intersects(double x0, double y0, double x1, double y1) {
+            return x1 >= minX && y1 >= minY && x0 <= maxX && y0 <= maxY;
+        }
+
+        boolean intersects(ZoneFile.Rec zone) {
+            // Water flows are point samples. Other records have a rectangle or
+            // explicit geometry; keep records with unexpected geometry for the engine.
+            if (zone.geometry == null)
+                return intersects(zone.x, zone.y, zone.x + (double) Math.max(0, zone.w),
+                        zone.y + (double) Math.max(0, zone.h));
+            int[] points = zone.points;
+            if (points == null || points.length < 2 || points.length % 2 != 0) return true;
+            int x0 = points[0], y0 = points[1], x1 = x0, y1 = y0;
+            for (int i = 2; i < points.length; i += 2) {
+                x0 = Math.min(x0, points[i]);
+                y0 = Math.min(y0, points[i + 1]);
+                x1 = Math.max(x1, points[i]);
+                y1 = Math.max(y1, points[i + 1]);
+            }
+            double pad = zone.lineWidth instanceof Number width ? Math.abs(width.doubleValue()) : 0;
+            return intersects(x0 - pad, y0 - pad, x1 + pad, y1 + pad);
+        }
     }
 
     /**
@@ -181,7 +231,8 @@ public final class ZoneImport {
      * (doSpawnOrigins) and the streets' nav zones from streets.xml
      * (registerNavZones, done here for this map only).
      */
-    private static int everyLoadFiles(Object world, String dir, Method regRoomTone, Method regSpawnOrigin, Tables tables) {
+    private static int everyLoadFiles(Object world, String dir, Method regRoomTone, Method regSpawnOrigin,
+            Tables tables, ImportBounds bounds) {
         int n = 0;
         String folder;
         try {
@@ -193,7 +244,7 @@ public final class ZoneImport {
             java.io.File f = new java.io.File(folder, "roomtones.lua");
             if (f.isFile()) {
                 for (ZoneFile.Rec v : Relocate.shiftRecs(dir, ZoneFile.read(f, "objects"))) {
-                    if (!"RoomTone".equals(v.type) || v.properties == null) continue;
+                    if (!"RoomTone".equals(v.type) || v.properties == null || !bounds.intersects(v)) continue;
                     regRoomTone.invoke(world, v.name, v.type, v.x, v.y, v.z, v.w, v.h, tables.of(v.properties));
                     n++;
                 }
@@ -205,7 +256,7 @@ public final class ZoneImport {
             java.io.File f = new java.io.File(folder, "spawnOrigins.lua");
             if (f.isFile()) {
                 for (ZoneFile.Rec v : Relocate.shiftRecs(dir, ZoneFile.read(f, "objects"))) {
-                    if (!"SpawnOrigin".equals(v.type)) continue;
+                    if (!"SpawnOrigin".equals(v.type) || !bounds.intersects(v)) continue;
                     regSpawnOrigin.invoke(world, v.x, v.y, v.w, v.h, tables.of(v.properties));
                     n++;
                 }
@@ -219,12 +270,34 @@ public final class ZoneImport {
             if (f.isFile()) {
                 Object data = Game.callStatic("zombie.worldMap.streets.WorldMapStreets", "getOrCreateData",
                         new Class<?>[] {String.class, String.class}, rel, f.getAbsolutePath());
-                if (data != null) data.getClass().getMethod("registerNavZones").invoke(data);
+                if (data != null) registerStreetZones(data, dir, bounds);
             }
         } catch (Throwable t) {
             Log.info("street nav zones of " + dir + ": " + t);
         }
         return n;
+    }
+
+    private static void registerStreetZones(Object data, String dir, ImportBounds bounds) throws Exception {
+        Class<?> streetClass = Game.cls("zombie.worldMap.streets.WorldMapStreet");
+        Method minX = streetClass.getMethod("getMinX"), minY = streetClass.getMethod("getMinY");
+        Method maxX = streetClass.getMethod("getMaxX"), maxY = streetClass.getMethod("getMaxY");
+        Method register = streetClass.getMethod("registerNavZones");
+        int skipped = 0;
+        // Road nav rectangles can extend past the centreline. Leave a whole cell
+        // of slack and keep streets that straddle the boundary in their original order.
+        double pad = ImportBounds.CELL_TILES;
+        for (Object street : (List<?>) data.getClass().getMethod("getStreets").invoke(data)) {
+            if (bounds.intersects(((Number) minX.invoke(street)).doubleValue() - pad,
+                    ((Number) minY.invoke(street)).doubleValue() - pad,
+                    ((Number) maxX.invoke(street)).doubleValue() + pad,
+                    ((Number) maxY.invoke(street)).doubleValue() + pad)) {
+                register.invoke(street);
+            } else {
+                skipped++;
+            }
+        }
+        if (skipped > 0) Log.info(dir + ": skipped nav zones for " + skipped + " streets outside the mounted map");
     }
 
     private static boolean truthy(Object o) {

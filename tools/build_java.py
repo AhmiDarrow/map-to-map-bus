@@ -130,17 +130,22 @@ def main(argv: list[str] | None = None) -> int:
         # Stage outside the mod tree so an installer cannot copy a partial JAR.
         staging = ROOT / "build"
         staging.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="java-jar-", dir=staging) as output_dir:
-            part = Path(output_dir) / OUT.name
+        fd, temp_name = tempfile.mkstemp(prefix="java-jar-", suffix=".jar", dir=staging)
+        part = Path(temp_name)
+        try:
             # Fixed timestamps so a rebuild of the same sources gives the same jar.
-            with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as jar:
+            with os.fdopen(fd, "w+b") as archive, zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as jar:
                 info = zipfile.ZipInfo("META-INF/MANIFEST.MF", date_time=(1980, 1, 1, 0, 0, 0))
                 jar.writestr(info, "Manifest-Version: 1.0\r\nCreated-By: map-to-map-bus build_java.py\r\n\r\n")
                 for c in classes:
                     info = zipfile.ZipInfo(c.relative_to(tmp).as_posix(), date_time=(1980, 1, 1, 0, 0, 0))
                     info.compress_type = zipfile.ZIP_DEFLATED
                     jar.writestr(info, c.read_bytes())
+            # Preserve readability when a different account runs the game.
+            os.chmod(part, 0o644)
             os.replace(part, OUT)   # a failed build never leaves half a jar behind
+        finally:
+            part.unlink(missing_ok=True)
     print(f"built {OUT.relative_to(ROOT)} ({len(classes)} classes)")
     return 0
 

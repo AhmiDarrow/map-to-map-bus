@@ -18,6 +18,8 @@ A Build 42 mod (id `MapToMapBus`). Buses run between towns and to any map you ha
 
 On a dedicated server, install this mod and ZombieBuddy on the server and on every player, Java included. List every map you want to travel between in the server's `Map=` line before the world starts. The mod does not add a map mid-game on a server. In single player it does, during the ride.
 
+For a manual Springfield installation on a Windows dedicated server, put the mod in a regular directory. Build 42.22.2 can fail to resolve Springfield's animation files during its checksum when the mod folder is an NTFS junction.
+
 ## In short
 
 1. Kentucky has **19 roadside stops**, including seven neighborhood stops. Hover over a gold marker on the world map for the stop name, or right-click it to open its timetable.
