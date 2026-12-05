@@ -71,5 +71,9 @@
     "IGUI_MapToMapBus_GotOff": "You got off the bus. Fare refunded.",
     "IGUI_MapToMapBus_LeftStop": "You left the bus stop before the bus left.",
     "IGUI_MapToMapBus_Forfeit": "The bus went without you. Fare kept.",
-    "IGUI_MapToMapBus_Leaves": "%1 leaves in %2 (%3 aboard)"
+    "IGUI_MapToMapBus_Leaves": "%1 leaves in %2 (%3 aboard)",
+    "IGUI_MapToMapBus_Motto_SlowHound": "Leave the driving to someone else.",
+    "IGUI_MapToMapBus_Motto_DoxsonSprint": "Nonstop, mostly.",
+    "IGUI_MapToMapBus_Motto_Megabust": "Fares from ten dollars. Seats from none.",
+    "IGUI_MapToMapBus_Motto_Trailwaze": "The long way, every way."
 }
