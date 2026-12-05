@@ -44,6 +44,32 @@ function M.addLine(def)
 	M.lines[def.id] = def
 end
 
+-- The line's motto in the player's language: IGUI_MapToMapBus_Motto_<id> when
+-- the Translate files have it, else the motto the line was added with.
+function M.motto(line)
+	if not line then return "" end
+	local key = "IGUI_MapToMapBus_Motto_" .. tostring(line.id)
+	local text = getTextOrNull and getTextOrNull(key)
+	if text and text ~= "" and text ~= key then return text end
+	return line.motto or ""
+end
+
+-- True when the ride screen's pixel font (Basic Latin; accented letters lose
+-- their accents) can draw text: no character past Latin Extended-B. Kahlua
+-- strings are UTF-16 units, plain Lua's are UTF-8 bytes; both are covered.
+function M.pixelSafe(text)
+	text = tostring(text or "")
+	for i = 1, #text do
+		local b = string.byte(text, i)
+		if b > 0x24F then return false end
+		if b >= 0xCA and b <= 0xFF then
+			local nxt = string.byte(text, i + 1)
+			if nxt and nxt >= 0x80 and nxt <= 0xBF then return false end
+		end
+	end
+	return true
+end
+
 function M.addStop(def)
 	assert(def and def.id and def.map and def.x and def.y, "MapToMapBus.addStop needs id, map, x, y")
 	def.z = def.z or 0

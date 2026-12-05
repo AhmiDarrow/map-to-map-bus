@@ -1485,6 +1485,24 @@ def test_timetable_route_list_filters():
           "loaded Kentucky stops remain listed on a server")
 
 
+def test_line_mottos_follow_the_language():
+    import json
+    lua, req = runtime()
+    load_all(lua, req)
+    e = lua.eval
+    en = json.loads((LUA / "shared" / "Translate" / "EN" / "IG_UI.json").read_text(encoding="utf-8"))
+    for line_id in ("SlowHound", "DoxsonSprint", "Megabust", "Trailwaze"):
+        key = f"IGUI_MapToMapBus_Motto_{line_id}"
+        check(en.get(key) == e(f"MapToMapBus.lines['{line_id}'].motto"), f"{key} is the line's own motto in English")
+    check(e("MapToMapBus.motto(MapToMapBus.lines['Megabust'])") == en["IGUI_MapToMapBus_Motto_Megabust"],
+          "without a translation the line keeps its own motto")
+    lua.execute("function getTextOrNull(k) if k == 'IGUI_MapToMapBus_Motto_Megabust' then return 'Billets dès dix dollars.' end end")
+    check(e("MapToMapBus.motto(MapToMapBus.lines['Megabust'])") == "Billets dès dix dollars.", "a translated motto is used")
+    check(e("MapToMapBus.pixelSafe('Billets dès dix dollars.')"), "accented Latin is pixel-safe")
+    check(not e("MapToMapBus.pixelSafe('Пусть за рулём')") and not e("MapToMapBus.pixelSafe('运费十美元起')"),
+          "Cyrillic and CJK are not pixel-safe (the ride screen keeps the English motto)")
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

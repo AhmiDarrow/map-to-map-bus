@@ -485,7 +485,10 @@ local function depart(player, stop, line, from, ticket, leaveIn)
 		-- The stops' own names ("Louisville, KY"), not their maps' titles: all of
 		-- vanilla Kentucky is one map called "Muldraugh, KY".
 		local fromName = from and from.name or ""
-		MapToMapBusJava.rideBegin(line.id, line.name, line.motto or "", fromName, stop.name,
+		-- The ride screen's font draws Latin only: other scripts get the line's own motto.
+		local motto = M.motto(line)
+		if not M.pixelSafe(motto) then motto = line.motto or "" end
+		MapToMapBusJava.rideBegin(line.id, line.name, motto, fromName, stop.name,
 			stop.name, getGameTime():getTimeOfDay(), trip.hours, tonumber(M.option("MinRideSeconds", 60)) or 60)
 		-- Between maps the ride screen's road leaves town and crosses country; within one it stays in town.
 		if MapToMapBusJava.rideMiles then
@@ -574,7 +577,8 @@ end
 -- distance and time on the road, and when it gets in.
 local function rideDetails(from, to, line, fare)
 	local out = {}
-	if line.motto and line.motto ~= "" then table.insert(out, line.motto) end
+	local motto = M.motto(line)
+	if motto ~= "" then table.insert(out, motto) end
 	table.insert(out, getText("IGUI_MapToMapBus_Route_" .. (line.kind or "any")))
 	table.insert(out, getText("IGUI_MapToMapBus_Fare", fare))
 	-- Miles only: on a server the clock doesn't move for a ride, so hours would mislead.

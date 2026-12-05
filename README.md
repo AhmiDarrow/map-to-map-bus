@@ -10,6 +10,8 @@ A Build 42 mod (id `MapToMapBus`). Buses run between towns and to any map you ha
 
 **Requires [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853)** (2.3.0 or newer) and Project Zomboid 42.22 or newer. Approve `MapToMapBus.jar` when the game asks. The map loading, the ride screen and the clock are Java.
 
+**Translated** into every language Project Zomboid ships (29, from Arabic to Ukrainian): menus, timetables, messages, tooltips and every sandbox option. Stop, line and map names stay as they are. The ride screen's pixel font draws Latin letters only, so in Russian, Ukrainian, Chinese, Japanese, Korean and Thai its lettering stays in English. `tests/test_translations.py` checks every language against English: same keys, same placeholders, UTF-8 without BOM.
+
 ## Install
 
 **Workshop.** Subscribe to [Map to Map Bus](https://steamcommunity.com/sharedfiles/filedetails/?id=3848342684) and to [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853). In the main menu, Mods, enable both, then start or continue a save. Enable the map mods you want to visit.
